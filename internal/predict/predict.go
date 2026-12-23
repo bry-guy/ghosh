@@ -32,8 +32,8 @@ func width(gs []Glyph) int {
 	return n
 }
 
-// sameText reports whether two fields show the same text and caret.
-func (f Field) sameText(g Field) bool {
+// SameText reports whether two fields show the same text and caret.
+func (f Field) SameText(g Field) bool {
 	eq := func(a, b Glyph) bool {
 		return a.Text == b.Text || strings.TrimSpace(a.Text)+strings.TrimSpace(b.Text) == ""
 	}
@@ -102,7 +102,7 @@ func (e *Engine) match(f Field) (uint64, bool) {
 	}
 	at, found := e.start, false
 	e.replay(func(got Field, end uint64) bool {
-		if got.sameText(f) {
+		if got.SameText(f) {
 			at, found = end, true
 		}
 		return !found

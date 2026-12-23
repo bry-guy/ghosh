@@ -5,40 +5,17 @@
 # relay. Results: demo/out/compare.jsonl; print them with demo/compare.py.
 # Programs run side by side, the runs of one program in turn.
 # Usage: demo/compare.sh [app...]    Needs mosh: mise install conda:mosh@1.4.0
-# ghosh installs itself in ~/.local/bin on this machine, and is removed after.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=$root/demo/out; mkdir -p "$out/work"; cd "$out/work"
 . "$root/demo/apps.sh"
 export LC_ALL=C.UTF-8 LANG=C.UTF-8 TERM=xterm-256color COLORTERM=truecolor
 links=${LINKS:-"-rtt 50ms|-rtt 150ms|-rtt 400ms -jitter 50ms -loss 0.05"}
-tools=${TOOLS:-"ssh mosh-off ghosh-off mosh mosh-always ghosh"}
+tools=${TOOLS:-"ssh mosh-off ghosh-off mosh ghosh"}
 
-if [ -e "$HOME/.local/bin/ghosh" ]; then echo "~/.local/bin/ghosh exists; move it away first" >&2; exit 1; fi
-d=$(mktemp -d)
-trap 'kill $(cat "$d/pid"); rm -rf "$d" "$HOME/.local/bin/ghosh"' EXIT
+. "$root/demo/sshd.sh"
+trap 'kill $(cat "$d/pid"); rm -rf "$d"' EXIT
 trap 'exit 1' INT TERM
-ssh-keygen -q -t ed25519 -N '' -f "$d/host"; ssh-keygen -q -t ed25519 -N '' -f "$d/id"
-port=${PORT:-2299}
-cat > "$d/sshd" <<X
-Port $port
-ListenAddress 127.0.0.1
-HostKey $d/host
-AuthorizedKeysFile $d/id.pub
-PidFile $d/pid
-StrictModes no
-UsePAM no
-X
-cat > "$d/cfg" <<X
-Host bench
- HostName 127.0.0.1
- IdentityFile $d/id
- IdentitiesOnly yes
- StrictHostKeyChecking no
- UserKnownHostsFile /dev/null
- LogLevel ERROR
-X
-/usr/sbin/sshd -f "$d/sshd" -E "$d/log"; sleep 0.5
 
 run() { # app tool link
   # shellcheck disable=SC2086

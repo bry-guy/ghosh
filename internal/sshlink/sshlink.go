@@ -65,11 +65,11 @@ var Build = sync.OnceValue(func() string {
 // side; old ones go after a month.
 func script(verb string) string {
 	lines := []string{
-		`d=$HOME/.cache/ghosh; b=$d/` + Build(),
+		`d=$HOME/.cache/ghosh; b=$d/` + Build() + `-$(uname -m)`, // homes can be shared
 		`if [ ! -x $b ]; then printf "\000ghosh?\n%s\n" "$(uname -sm)"`,
 		`read n && [ "$n" -gt 0 ] || exit 0`,
 		`mkdir -p $d && head -c $n | gzip -dc > $b.$$ && chmod 755 $b.$$ && mv $b.$$ $b || exit 0`,
-		`find $d -type f -mtime +30 ! -name ` + Build() + ` -exec rm -f {} +`,
+		`find $d -type f -mtime +30 ! -name "` + Build() + `*" -exec rm -f {} +`,
 		`fi; exec $b ` + verb,
 	}
 	return "sh -c '" + strings.Join(lines, "; ") + "'" // one line, for csh

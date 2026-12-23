@@ -7,12 +7,12 @@ const (
 	maxOSC   = 4096
 )
 
-// splitter takes OSC 7600 out of a program's output.
-type splitter struct{ held []byte }
+// Splitter takes OSC 7600 out of a program's output.
+type Splitter struct{ held []byte }
 
-// split calls out for ordinary output and osc for each body, in order. Bytes
+// Split calls out for ordinary output and osc for each body, in order. Bytes
 // that may be the start of an OSC 7600 are kept for the next call.
-func (s *splitter) split(p []byte, out func([]byte), osc func(string)) {
+func (s *Splitter) Split(p []byte, out func([]byte), osc func(string)) {
 	if len(s.held) > 0 {
 		p = append(s.held, p...)
 		s.held = nil

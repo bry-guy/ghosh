@@ -79,7 +79,7 @@ type Session struct {
 	left    time.Time // when the last client went
 	streams map[uint32]net.Conn
 	lastID  uint32
-	split   splitter
+	split   Splitter
 }
 
 type input struct {
@@ -140,7 +140,7 @@ func (s *Session) readPty() {
 		if n > 0 {
 			s.mu.Lock()
 			s.fresh = false
-			s.split.split(buf[:n], func(b []byte) {
+			s.split.Split(buf[:n], func(b []byte) {
 				s.screen.Write(b)
 				s.add(wire.Output, b)
 				if s.hinted && !s.fresh && s.hold.IsZero() {
