@@ -177,7 +177,7 @@ func (h *Host) install() error {
 		return err
 	}
 	defer bin.Close()
-	cmd := h.command(`d="$HOME/.local/bin"; mkdir -p "$d" && cat > "$d/ghosh.new" && chmod 755 "$d/ghosh.new" && mv "$d/ghosh.new" "$d/ghosh"`)
+	cmd := h.command(`d="$HOME/.local/bin"; n="$d/.ghosh.$$"; mkdir -p "$d" && cat > "$n" && chmod 755 "$n" && mv "$n" "$d/ghosh"`)
 	cmd.Stdin = bin
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("installing on %s: %w: %s", h.Name, err, bytes.TrimSpace(out))

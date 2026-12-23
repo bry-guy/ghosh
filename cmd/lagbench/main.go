@@ -1,5 +1,6 @@
-// Command lagbench types into a program through ghosh's client over a
-// simulated link and measures when each character shows on the user's screen.
+// Command lagbench types into a program over a simulated link and measures
+// when each character shows on the user's screen: through ghosh's client in
+// this process, or with -via through a real tool in a real terminal.
 package main
 
 import (
@@ -24,6 +25,7 @@ import (
 // Result is one run, in milliseconds.
 type Result struct {
 	App       string    `json:"app"`
+	Via       string    `json:"via,omitempty"`
 	Predict   bool      `json:"predict"`
 	RTT       float64   `json:"rtt_ms"`
 	Loss      float64   `json:"loss"`
@@ -36,6 +38,51 @@ type Result struct {
 	TakenBack int       `json:"taken_back"` // times shown text went away again
 	EndsRight bool      `json:"ends_right"` // the user's screen ends equal to the program's
 	Latencies []float64 `json:"latencies_ms"`
+
+	// The same for edits in the middle of the line, with -edit.
+	EditKeys      int       `json:"edit_keys,omitempty"`
+	EditP50       float64   `json:"edit_p50_ms"`
+	EditP95       float64   `json:"edit_p95_ms"`
+	EditLatencies []float64 `json:"edit_latencies_ms,omitempty"`
+}
+
+// step is a key and what the line must then say.
+type step struct{ key, line string }
+
+// script types text, and with edit goes back and replaces the word before
+// the last. No two steps that change the line leave it the same.
+func script(text string, edit bool) (steps []step, typed int) {
+	steps = []step{{}}
+	for k := range text {
+		steps = append(steps, step{text[k : k+1], text[:k+1]})
+	}
+	typed = len(text)
+	at := strings.LastIndexByte(text, ' ')
+	if !edit || at < 0 {
+		return steps, typed
+	}
+	left, right := text[:at], text[at:]
+	for range right {
+		steps = append(steps, step{"\x1b[D", text})
+	}
+	for left != "" && !strings.HasSuffix(left, " ") {
+		left = left[:len(left)-1]
+		steps = append(steps, step{"\x7f", left + right})
+	}
+	for _, c := range "wet" {
+		left += string(c)
+		steps = append(steps, step{string(c), left + right})
+	}
+	return steps, typed
+}
+
+// spread is the median, the 95th percentile and the maximum.
+func spread(l []float64) (p50, p95, most float64) {
+	if len(l) == 0 {
+		return 0, 0, 0
+	}
+	s := slices.Sorted(slices.Values(l))
+	return s[len(s)/2], s[len(s)*95/100], s[len(s)-1]
 }
 
 type user struct {
@@ -75,6 +122,7 @@ func main() {
 		app     = flag.String("app", "", "name for the results")
 		plain   = flag.Bool("no-predict", false, "what plain ssh would show")
 		text    = flag.String("text", "the quick brown fox jumps over the lazy dog", "what to type")
+		edit    = flag.Bool("edit", false, "then also edit in the middle of the line")
 		setup   = flag.String("setup", "", `keys to send first, e.g. "i"`)
 		gap     = flag.Duration("gap", 90*time.Millisecond, "average time between keys")
 		ready   = flag.Duration("ready", 2*time.Second, "how long the program must be quiet before typing")
@@ -82,8 +130,13 @@ func main() {
 		dump    = flag.Bool("dump", false, "print the user's screen at the end")
 		cols    = flag.Int("cols", 100, "")
 		rows    = flag.Int("rows", 30, "")
+		via     = flag.String("via", "", "local, ssh, mosh, mosh-always, mosh-off, ghosh or ghosh-off; the program is then a shell script")
+		host    remote
 		session *server.Session
 	)
+	flag.StringVar(&host.sshd, "sshd", "127.0.0.1:2299", "with -via: sshd to use")
+	flag.StringVar(&host.config, "ssh-config", "", "with -via: ssh config that has the host \"bench\"")
+	flag.StringVar(&host.ghosh, "ghosh", "bin/ghosh", "with -via: ghosh binary")
 	flag.DurationVar(&link.RTT, "rtt", 200*time.Millisecond, "round trip")
 	flag.DurationVar(&link.Jitter, "jitter", 0, "extra delay, up to this much each way")
 	flag.Float64Var(&link.Loss, "loss", 0, "chance that a packet is lost")
@@ -101,42 +154,52 @@ func main() {
 	check(err)
 	u := &user{screen: screen}
 
-	go func() {
-		_, err := client.Run(client.Config{
-			In: in, Out: u, Size: client.Size{Cols: *cols, Rows: *rows}, Cmd: flag.Args(), NoPredict: *plain,
-			Dial: func() (io.ReadWriteCloser, error) {
-				near, far := link.Pipe()
-				go func() {
-					_, b, err := wire.Read(far)
-					var h wire.HelloMsg
-					check(err)
-					check(json.Unmarshal(b, &h))
-					s, err := server.Start("bench", h.Cmd, h.Env, h.Cols, h.Rows)
-					check(err)
-					session = s
-					_ = s.Serve(far, h)
-				}()
-				return near, nil
-			},
-		})
+	stop := func() {}
+	if *via != "" {
+		tty, end, err := startVia(*via, link, host, strings.Join(flag.Args(), " "), *cols, *rows)
 		check(err)
-	}()
+		stop = end
+		go func() { _, _ = io.Copy(tty, in) }()
+		go func() { _, _ = io.Copy(u, tty) }()
+	} else {
+		go func() {
+			_, err := client.Run(client.Config{
+				In: in, Out: u, Size: client.Size{Cols: *cols, Rows: *rows}, Cmd: flag.Args(), NoPredict: *plain,
+				Dial: func() (io.ReadWriteCloser, error) {
+					near, far := link.Pipe()
+					go func() {
+						_, b, err := wire.Read(far)
+						var h wire.HelloMsg
+						check(err)
+						check(json.Unmarshal(b, &h))
+						s, err := server.Start("bench", h.Cmd, h.Env, h.Cols, h.Rows)
+						check(err)
+						session = s
+						_ = s.Serve(far, h)
+					}()
+					return near, nil
+				},
+			})
+			check(err)
+		}()
+	}
 
 	u.quiet(*ready, 30*time.Second)
 	if *setup != "" {
 		send(*setup)
-		time.Sleep(link.RTT)
+		time.Sleep(link.RTT + time.Second)
 		u.quiet(500*time.Millisecond+link.RTT, 10*time.Second)
 	}
 
-	n := len(*text)
+	steps, typed := script(*text, *edit)
+	n := len(steps) - 1
 	sent, shown := make([]time.Time, n+1), make([]time.Time, n+1)
 	best, takenBack := 0, 0
 	u.mu.Lock()
 	u.watch = func(screen string, at time.Time) {
 		now := 0
 		for k := n; k > 0; k-- {
-			if strings.Contains(screen, strings.TrimRight((*text)[:k], " ")) {
+			if strings.Contains(screen, strings.TrimRight(steps[k].line, " ")) {
 				now = k
 				break
 			}
@@ -156,34 +219,49 @@ func main() {
 		u.mu.Lock()
 		sent[k] = time.Now()
 		u.mu.Unlock()
-		send((*text)[k-1 : k])
+		send(steps[k].key)
 		time.Sleep(*gap/2 + rand.N(*gap))
 	}
 	time.Sleep(link.RTT*2 + time.Second)
 	u.quiet(500*time.Millisecond, 5*time.Second)
 
+	defer stop()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	r := Result{App: *app, Predict: !*plain, RTT: ms(link.RTT), Loss: link.Loss, Keys: n, TakenBack: takenBack}
+	u.watch = nil
+	r := Result{App: *app, Via: *via, Predict: !*plain && *via != "local" && *via != "ssh" && !strings.HasSuffix(*via, "-off"), RTT: ms(link.RTT), Loss: link.Loss, TakenBack: takenBack}
+	fast := 0
 	for k := 1; k <= n; k++ {
-		if (*text)[k-1] == ' ' || shown[k].IsZero() {
-			continue // a space alone can't be seen
+		if strings.TrimRight(steps[k].line, " ") == strings.TrimRight(steps[k-1].line, " ") {
+			continue // can't be seen in the text
 		}
-		r.Latencies = append(r.Latencies, ms(shown[k].Sub(sent[k])))
+		if k > typed {
+			r.EditKeys++
+		} else {
+			r.Keys++
+		}
+		if shown[k].IsZero() {
+			continue
+		}
+		l := ms(shown[k].Sub(sent[k]))
+		if k > typed {
+			r.EditLatencies = append(r.EditLatencies, l)
+			continue
+		}
+		r.Latencies = append(r.Latencies, l)
+		if l <= 16 {
+			fast++
+		}
 	}
-	r.Keys -= strings.Count(*text, " ")
 	r.Shown = len(r.Latencies)
-	if s := slices.Sorted(slices.Values(r.Latencies)); len(s) > 0 {
-		r.P50, r.P95, r.Max = s[len(s)/2], s[len(s)*95/100], s[len(s)-1]
-		fast := 0
-		for _, l := range s {
-			if l <= 16 {
-				fast++
-			}
-		}
-		r.Instant = float64(fast) / float64(r.Keys)
+	r.Instant = float64(fast) / float64(max(r.Keys, 1))
+	r.P50, r.P95, r.Max = spread(r.Latencies)
+	r.EditP50, r.EditP95, _ = spread(r.EditLatencies)
+	if *via != "" {
+		r.EndsRight = best == n // there is no access to the program's screen
+	} else {
+		r.EndsRight = session.ScreenText() == u.screen.Text()
 	}
-	r.EndsRight = session.ScreenText() == u.screen.Text()
 	if *dump {
 		x, y := u.screen.Cursor()
 		fmt.Fprintf(os.Stderr, "%s\ncursor %d,%d visible %v alt %v\n", u.screen.Text(), x, y, u.screen.CursorVisible(), u.screen.Alt())
