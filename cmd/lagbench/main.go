@@ -236,6 +236,11 @@ func main() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.watch = nil
+	if shown[1].IsZero() && best == 0 { // it didn't start: that is no result
+		stop()
+		fmt.Fprintf(os.Stderr, "lagbench: %s %s: no key was ever drawn; the screen says:\n%s\n", *app, *via, strings.TrimSpace(u.screen.Text()))
+		os.Exit(1)
+	}
 	r := Result{App: *app, Via: *via, Predict: !*plain && *via != "local" && *via != "ssh" && !strings.HasSuffix(*via, "-off"), RTT: ms(link.RTT), Loss: link.Loss, TakenBack: takenBack}
 	fast := 0
 	for k := 1; k <= n; k++ {

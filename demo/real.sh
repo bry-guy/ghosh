@@ -35,7 +35,7 @@ tar -C "$root/sdk" -cf - nvim | host 'mkdir -p /tmp/ghosh-bench && tar -C /tmp/g
 tools="ssh ghosh-off ghosh" with=
 if host 'command -v mosh-server' > /dev/null; then
   tools="ssh mosh-off ghosh-off mosh ghosh"
-  command -v mosh-client > /dev/null || with="mise x conda:mosh@1.4.0 --"
+  mosh-client -c > /dev/null 2>&1 || with="mise x conda:mosh@1.4.0 --"
 fi
 "$ghosh" -F "$d/cfg" bench true < /dev/null # installs, so that no run waits for it
 for app in "bash --norc" "nvim --clean -n --cmd 'set rtp+=/tmp/ghosh-bench/nvim'"; do
