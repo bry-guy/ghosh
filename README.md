@@ -20,7 +20,7 @@ Programs can say where their caret is and which keys are plain edits, in one
 short escape sequence per frame: [the draft standard](spec/local-echo-hints.md),
 OSC 7600. The terminal then shows typing at once and never has to guess.
 
-- Neovim: `sdk/nvim`   pi: `sdk/pi`   Go: `leh`   JavaScript, Emacs: in progress
+- Neovim: `sdk/nvim`   pi: `sdk/pi`   Emacs: `sdk/emacs`   JavaScript: `sdk/js`   Go: `leh`
 - Programs that send no hints (shells, Claude Code, Codex) work too: ghosh's
   server watches the program from beside it and makes the hints. The first few
   keys at a new prompt then still wait for the network.
@@ -41,6 +41,9 @@ agy mosh was slightly ahead.
 
 | Program | Hints | Link | ssh | mosh | mosh, always | ghosh |
 |---|---|---|---:|---:|---:|---:|
+| emacs | yes | 50 ms | 0% | 96% | 94% | 100% |
+| emacs | yes | 150 ms | 0% | 91% | 90% | 100% |
+| emacs | yes | 400 ms, 5% loss | 0% | 78% | 77% | 100% |
 | js | yes | 50 ms | 0% | 64% | 52% | 100% |
 | js | yes | 150 ms | 0% | 92% | 92% | 100% |
 | js | yes | 400 ms, 5% loss | 0% | 79% | 80% | 100% |
@@ -67,6 +70,9 @@ agy mosh was slightly ahead.
 
 | Program | Hints | Link | ssh | mosh | mosh, always | ghosh |
 |---|---|---|---:|---:|---:|---:|
+| emacs | yes | 50 ms | 0% | 100% | 100% | 100% |
+| emacs | yes | 150 ms | 0% | 100% | 100% | 100% |
+| emacs | yes | 400 ms, 5% loss | 0% | 100% | 100% | 100% |
 | js | yes | 50 ms | 0% | 5% | 19% | 100% |
 | js | yes | 150 ms | 0% | 100% | 100% | 100% |
 | js | yes | 400 ms, 5% loss | 0% | 100% | 100% | 100% |
@@ -100,6 +106,9 @@ as long; mosh paces its updates and takes a little longer.
 
 | Program | Hints | Link | ssh | mosh | ghosh |
 |---|---|---|---:|---:|---:|
+| emacs | yes | 50 ms | 52 / 52 | 61 / 80 | 52 / 53 |
+| emacs | yes | 150 ms | 152 / 153 | 200 / 240 | 153 / 154 |
+| emacs | yes | 400 ms, 5% loss | 461 / 844 | 647 / 779 | 467 / 844 |
 | js | yes | 50 ms | 51 / 52 | 61 / 75 | 51 / 52 |
 | js | yes | 150 ms | 152 / 153 | 201 / 238 | 152 / 153 |
 | js | yes | 400 ms, 5% loss | 469 / 1001 | 646 / 883 | 473 / 848 |

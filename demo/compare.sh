@@ -47,7 +47,7 @@ run() { # app tool link
     "cd '$PWD' && PATH='$PATH' COLORTERM=truecolor TERM_PROGRAM= LC_ALL=C.UTF-8 exec '$root/demo/apps.sh' $1" \
     >> "$out/compare.jsonl" 2>> "$out/errors.log" || echo "failed: $1 $2 $3" >&2
 }
-[ $# -gt 0 ] || set -- nvim pi js bash claude codex
+[ $# -gt 0 ] || set -- nvim emacs pi js bash claude codex agy
 jobs=""
 for app in "$@"; do
   (

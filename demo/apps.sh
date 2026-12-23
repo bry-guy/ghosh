@@ -16,7 +16,7 @@ case $1 in
   bash) exec bash --norc ;;
   agy) exec agy ;; # uses your own login; nothing is submitted
   nvim) XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_STATE_HOME=$home exec nvim --clean -n --cmd "set rtp+=$root/sdk/nvim" ;;
-  emacs) HOME=$home exec "$root/.cache/emacs/bin/emacs" -nw -Q -l "$root/sdk/emacs/leh.el" -f leh-mode "$home/scratch.txt" ;;
+  emacs) HOME=$home exec "$root/.cache/emacs/bin/emacs" -nw -Q --eval '(setq native-comp-jit-compilation nil)' -l "$root/sdk/emacs/leh.el" -f leh-mode "$home/scratch.txt" ;;
   js) exec node "$root/sdk/js/example.js" ;;
   pi) exec pi --no-session --no-extensions -e "$root/sdk/pi/leh.ts" ;;
   claude)

@@ -43,7 +43,7 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 - [x] 4 `internal/vt`. `go test ./internal/vt`
 - [x] 5 Session, client, simulated link. `ghosh -local -lag 200ms -- nvim`
 - [x] 6 `cmd/lagbench`, `demo/bench.sh`, `demo/table.py`
-- [~] 7 Native hints. Done: pi, nvim. In progress: `sdk/js`, `sdk/emacs`
+- [x] 7 Native hints: pi, nvim, emacs (`sdk/emacs/tty_test.py`, `leh-test.el`), js (`node --test`)
 - [x] 8 `internal/synth`: hints for programs that send none. Checked with bash, claude, codex
 - [x] 9 ssh transport, self-install, resume. `demo/ssh_test.py host`
 - [x] 10 Clipboard socket for orangeade. Checked with an echo server, not yet with a Mac clipboard
