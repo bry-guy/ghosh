@@ -59,6 +59,7 @@ type client struct {
 
 	session string
 	seq     uint64 // next event wanted
+	unseen  int    // bytes shown since the last Ack
 	sent    uint64 // input bytes sent or waiting
 	unacked []byte // input the server may not have
 	acked   uint64
@@ -138,6 +139,7 @@ func Run(cfg Config) (int, error) {
 				continue
 			}
 			c.send(wire.Ping)
+			c.send(wire.Ack, wire.U64(c.seq))
 		case j := <-c.joined:
 			if j.err != nil {
 				return 1, j.err
@@ -333,13 +335,35 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 				_ = json.Unmarshal(b, &x)
 				c.over.engine.Off()
 				c.show(out)
+				c.finish()
 				return x.Code, true, nil
 			}
 		}
 	}
 	c.over.settle()
 	c.show(out)
+	if c.unseen += len(out); c.unseen > 32<<10 {
+		c.unseen = 0
+		c.send(wire.Ack, wire.U64(c.seq))
+	}
 	return 0, false, nil
+}
+
+// finish tells the server that all has arrived, and waits a moment for it to
+// hear that.
+func (c *client) finish() {
+	c.send(wire.Ack, wire.U64(c.seq))
+	late := time.After(time.Second)
+	for {
+		select {
+		case f := <-c.frames:
+			if f.conn == c.gen && f.err != nil {
+				return
+			}
+		case <-late:
+			return
+		}
+	}
 }
 
 // stream carries a connection between a program on the server and this

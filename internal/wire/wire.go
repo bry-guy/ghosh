@@ -16,6 +16,7 @@ const (
 	Hello  Type = 'H' // JSON HelloMsg, first
 	Input  Type = 'I' // u64 offset, bytes
 	Resize Type = 'R' // u16 cols, u16 rows
+	Ack    Type = 'A' // u64 seq: events before it are on the user's screen
 
 	// Server to client.
 	Welcome Type = 'W' // JSON WelcomeMsg, first

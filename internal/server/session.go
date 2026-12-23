@@ -24,7 +24,14 @@ import (
 	"github.com/bry-guy/ghosh/leh"
 )
 
-const logLimit = 4 << 20
+const (
+	logLimit = 4 << 20
+	// window is how much output may be on its way before the program has to
+	// wait. More is faster on a long fast link; less makes Ctrl-C act sooner.
+	window = 512 << 10
+	// silence is how long a client may say nothing. It pings much more often.
+	silence = 15 * time.Second
+)
 
 type event struct {
 	typ  wire.Type
@@ -46,6 +53,8 @@ type Session struct {
 	log      []event
 	first    uint64
 	logBytes int
+	acked    uint64 // events before this are on the user's screen
+	inFlight int    // bytes in the log after that
 	done     bool
 
 	// Input is written to the pty by one goroutine, so that a program that
@@ -125,6 +134,7 @@ func (s *Session) add(t wire.Type, payload []byte) {
 	data = append(data, payload...)
 	s.log = append(s.log, event{t, data})
 	s.logBytes += len(data)
+	s.inFlight += len(data)
 	for s.logBytes > logLimit && len(s.log) > 1 {
 		s.logBytes -= len(s.log[0].data)
 		s.log = s.log[1:]
@@ -133,9 +143,22 @@ func (s *Session) add(t wire.Type, payload []byte) {
 	s.changed.Broadcast()
 }
 
+// ack notes that the client has shown events before seq. The lock is held.
+func (s *Session) ack(seq uint64) {
+	for s.acked = max(s.acked, s.first); s.acked < seq && s.acked < s.first+uint64(len(s.log)); s.acked++ {
+		s.inFlight -= len(s.log[s.acked-s.first].data)
+	}
+	s.changed.Broadcast()
+}
+
 func (s *Session) readPty() {
 	buf := make([]byte, 64<<10)
 	for {
+		s.mu.Lock()
+		for s.client != nil && s.inFlight > window {
+			s.changed.Wait()
+		}
+		s.mu.Unlock()
 		n, err := s.pty.Read(buf)
 		if n > 0 {
 			s.mu.Lock()
@@ -388,6 +411,7 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 		if s.client == conn {
 			s.client, s.left = nil, time.Now()
 			s.dropStreams()
+			s.changed.Broadcast()
 		}
 		s.mu.Unlock()
 	}()
@@ -404,6 +428,10 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 		snapshot = append([]byte("\x1b[!p\x1b[H\x1b[2J"), b...)
 		next = s.first + uint64(len(s.log))
 	}
+	s.acked, s.inFlight = next, 0
+	for _, e := range s.log[next-s.first:] {
+		s.inFlight += len(e.data)
+	}
 	welcome := wire.WelcomeMsg{V: wire.Version, Session: s.ID, In: s.accepted}
 	delivered := s.delivered
 	// Before the lock goes, so that no stream frame can come first.
@@ -419,6 +447,8 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 		}
 	}
 
+	quiet := time.AfterFunc(silence, func() { conn.Close() })
+	defer quiet.Stop()
 	gone := make(chan struct{})
 	go func() {
 		defer func() {
@@ -432,7 +462,14 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 			if err != nil {
 				return
 			}
+			quiet.Reset(silence)
 			switch t {
+			case wire.Ack:
+				if len(b) == 8 {
+					s.mu.Lock()
+					s.ack(binary.BigEndian.Uint64(b))
+					s.mu.Unlock()
+				}
 			case wire.Input:
 				if len(b) < 8 || s.input(binary.BigEndian.Uint64(b), b[8:]) != nil {
 					return
@@ -478,10 +515,23 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 			}
 			next++
 			if e.typ == wire.Exit {
-				return nil
+				return s.delivery(next, gone)
 			}
 		}
 	}
+}
+
+// delivery waits until the client has shown everything before seq.
+func (s *Session) delivery(seq uint64, gone chan struct{}) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.acked < seq {
+		if isClosed(gone) {
+			return io.ErrClosedPipe
+		}
+		s.changed.Wait()
+	}
+	return nil
 }
 
 // lockedConn lets several goroutines write whole frames.

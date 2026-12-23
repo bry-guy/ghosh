@@ -1,8 +1,8 @@
 # ghosh
 
-Read `docs/PLAN.md` first: design decisions, layout, and work items with checks.
-The standard is `spec/local-echo-hints.md`; code follows the spec, and a needed
-change to behavior goes into the spec in the same commit.
+Read `docs/PLAN.md` first: decisions, layout, and what is left.
+`spec/local-echo-hints.md` stands on its own: it must not mention ghosh. A needed
+change to behavior goes into the spec in the same commit as the code.
 
 - Build and test with `mise run build` and `mise run test`.
 - Do not copy code from GPL projects (mosh, posh, mosh-rs).

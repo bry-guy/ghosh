@@ -46,7 +46,7 @@ def table(title, value, kind, vias, names):
             print(f"| {app} | {'yes' if app in HINTS else 'no'} | {link} | " + " | ".join(cells) + " |")
 
 
-draw = (["ssh", "mosh", "mosh-always", "ghosh"], ["ssh", "mosh", "mosh, always", "ghosh"])
+draw = (["ssh", "mosh", "ghosh"], ["ssh", "mosh", "ghosh"])
 table("Keys drawn within 16 ms, typing", instant, "type", *draw)
 table("Keys drawn within 16 ms, editing in the middle", instant, "edit", *draw)
 table("Time to draw, typing (p50 / p95 ms)", delay, "type", *draw)

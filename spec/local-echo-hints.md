@@ -1,41 +1,27 @@
-# Local Echo Hints (OSC 7600)
+# Local Echo Hints
 
-- Status: draft, revision 0.1
-- Sequence: `OSC 7600 ; <body> ST`
+`OSC 7600`, draft, revision 0.2
 
-A program tells its terminal where its text caret is and which edits are plain
-edits. The terminal can then draw typing at once, on the user's side of the
-network, and replace its guess with the program's real frame when it arrives.
-
-The key words MUST, SHOULD and MAY are used as in RFC 2119.
-
-## 1. Why
-
-Over a slow link each key waits a round trip before it shows. Mosh hides this
-by guessing: it draws the key at the cursor and waits to see if the program
-does the same. It has to guess three things that the program already knows:
+Over a slow link, each key waits a round trip before it shows. The terminal
+could draw it at once, but it doesn't know:
 
 1. **Where** typing goes. Is the cursor in a text field, or parked?
-2. **What** a key does here. Insert, or open a menu, or move in a list?
+2. **What** a key does there. Insert, open a menu, move in a list?
 3. **When** a key has been handled. Does this frame include my last key?
 
-Because it guesses, it must hold back until it has been right once, stay out of
-most full-screen programs, and take back mistakes on a timer. This protocol
-answers the three questions with one short sequence per frame.
+The program knows all three. With this protocol it says so, in one short
+sequence per frame, and the terminal shows
 
-The model is the one networked games use. The program is the authority. The
-terminal predicts by replaying the keys the program has not handled yet on top
-of the last real frame. What is shown is always
+    last real frame + keys not handled yet
 
-    last real frame + unhandled keys
+as networked games do. The program stays the authority: a wrong prediction
+lasts until its next frame. Terminals can also predict by guessing the answers
+from the output, but then they have to wait for evidence, and can be wrong.
 
-so a wrong prediction lasts at most until the next frame, and there is no
-state to get out of step.
+A program needs a few lines to take part. Terminals without support ignore it.
+Predicting menus, scrolling or program logic is not a goal.
 
-Goals: a program can add it in a few lines; a terminal that lacks it is
-unaffected; nothing about the program's text is sent that is not already on the
-screen. Not goals: running program logic in the terminal, predicting menus or
-scrolling, describing full widgets.
+MUST, SHOULD and MAY are used as in RFC 2119.
 
 ## 2. Overview
 
@@ -164,9 +150,12 @@ when a mode without text entry starts, and before it exits.
 
 The terminal keeps the input it has sent since the oldest `n` it may still need,
 with byte offsets. It MAY limit how much (64 KiB is plenty); when input is
-dropped it predicts nothing until the next hint. A key is classified by what the user pressed, not by its
-encoding, so legacy and kitty encodings act the same. Key release events are
-no-ops.
+dropped it predicts nothing until the next hint.
+
+A key is classified by what the user pressed, not by its encoding, so legacy
+and kitty encodings act the same. Key releases, focus reports and the
+terminal's replies to queries are no-ops: they count as input but do not stop a
+prediction.
 
 ### 4.2 Predict
 
