@@ -10,6 +10,7 @@ import { CURSOR_MARKER, visibleWidth } from "@earendil-works/pi-tui";
 const ASK = "\x1b]7600;?\x1b\\";
 const OFF = "\x1b]7600;-\x1b\\";
 const REPLY = /\x1b\]7600;v=\d+(?:\x1b\\|\x07)/;
+const REPLIES = new RegExp(REPLY, "g");
 // Backspace deletes one of these as a unit.
 const PASTE = /\[paste #\d+[^\]]*\]/g;
 
@@ -20,7 +21,7 @@ let count = -1; // input bytes since the reply; -1 while the terminal is silent
 
 function onData(data: string | Buffer) {
 	const s = data.toString();
-	const m = REPLY.exec(s);
+	const m = [...s.matchAll(REPLIES)].pop(); // the last one is the mark
 	if (m) count = Buffer.byteLength(s.slice(m.index + m[0].length));
 	else if (count >= 0) count += Buffer.byteLength(s);
 }

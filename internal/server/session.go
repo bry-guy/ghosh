@@ -169,12 +169,12 @@ func (s *Session) readPty() {
 
 // look asks synth about the screen. The lock is held.
 func (s *Session) look() {
-	if s.screen.Held() || s.isNative() {
-		return
-	}
-	if s.secret() {
+	if s.secret() { // even if the program sends hints: it may have left one behind
 		s.synth.Forget()
 		s.unhint()
+		return
+	}
+	if s.screen.Held() || s.isNative() {
 		return
 	}
 	switch h, v := s.synth.Look(time.Now()); v {

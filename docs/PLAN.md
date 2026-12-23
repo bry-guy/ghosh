@@ -37,7 +37,7 @@ useful to any terminal.
 
 Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 
-- [~] 1 Spec draft. Outside review still to be taken in
+- [x] 1 Spec draft, with one outside review taken in
 - [x] 2 `leh` package. `go test ./leh`
 - [x] 3 `internal/predict`. `go test ./internal/predict`
 - [x] 4 `internal/vt`. `go test ./internal/vt`
@@ -51,12 +51,15 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 - [x] 12 agy in `demo/apps.sh` (uses the real login; nothing is submitted)
 - [x] 13 ssh and mosh over the same link: `demo/compare.sh`, `demo/compare.py`
 - [ ] 14 macOS and arm64 builds, so that a Mac can install on a Linux host (`ghosh-linux-amd64` beside the binary)
-- [ ] 15 Client tests: `internal/client` is only covered end to end
+- [~] 15 Client tests: `overlay_test.go` started; the rest is only covered end to end. `demo/password_test.py`
 - [ ] 16 Wrapping: typing stops being predicted for a round trip at the end of a row
 - [ ] 17 QUIC transport: over ssh, one lost packet still delays all output behind it
 
 ## Known gaps
 
+- Emacs with a themed background: the first character on an empty row is drawn in the terminal's default colors.
+- After Neovim or Emacs indents a line, Left and Backspace into the indent wait for the network (`b=0`), so that
+  Backspace over fresh typing doesn't have to.
 - agy: mosh draws a few percent more keys at once than ghosh does (`demo/compare.py`). Its frames are
   slow (10 ms); look at how long `internal/synth` takes to make its first hint.
 - Synthesized hints: shells with inline suggestions (fish, zsh-autosuggestions)

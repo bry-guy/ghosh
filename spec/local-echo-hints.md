@@ -73,12 +73,18 @@ question: if the DA1 reply comes first, there is no support.
 the reply's last byte. Everything after it that the terminal writes to the
 program's input is counted in bytes: keys, pastes, mouse and focus reports, and
 replies to other queries. Both sides see the same bytes in the same order, so
-the counts agree with no clock or key naming.
+the counts agree with no clock or key naming. If several replies arrive, the
+last one is the mark.
+
+This holds only while the tty passes input through untouched. A program that
+counts MUST have line input (`ICANON`) and flow control (`IXON`) off.
 
 A program MUST ask again whenever its count may be off: after another program
 has read from the same terminal (an external editor, a shell-out, resume from
-`SIGTSTP`), or after it has flushed pending input. The new reply restarts the
-count, and hints sent before the reply are dead.
+`SIGTSTP`), after it has changed those tty modes, or after it has flushed
+pending input. It MUST NOT send hints between asking and the reply. The new
+reply restarts the count. A program MAY ask again at any quiet moment, to
+recover from input that was lost without its knowledge.
 
 ### 3.2 Hint: `OSC 7600 ; key=value... ST` (program to terminal)
 
@@ -91,15 +97,20 @@ count, and hints sent before the reply are dead.
 | `o` | Allowed ops, see 3.3. | `ibm` |
 | `x` | base64 of UTF-8 characters that are *not* plain inserts here. | none |
 | `c` | How the caret is drawn: `t` the terminal's own cursor, `r` a reverse-video cell drawn by the program. | `t` |
-| `y`, `x0` | reserved | |
 
 **The caret is where the terminal's cursor is** when the sequence is parsed,
 whether or not the cursor is visible. The program moves the cursor to the caret
 (most already do, for input methods) and then sends the hint. No coordinates
-are sent, so nothing depends on screen origin, scrolling or panes.
+are sent, so nothing depends on screen origin, scrolling or panes. The program
+MUST leave the cursor there at the end of every frame, visible or not: nothing
+is predicted while it is elsewhere (4.5).
 
 **Inserted text looks like the character before it** (the last of the `b`
-cells). If `b` is 0 it has the SGR state at the time the sequence is parsed.
+cells). If `b` is 0 it has the SGR state at the time the sequence is parsed, so
+the program sets that to what typed text will look like.
+
+If `b` or `a` would cut a double-width character in half, the terminal ignores
+the hint.
 
 **A hint describes the whole frame it is in**, and takes effect when that frame
 is complete. Inside a synchronized update (mode 2026) that is when the update
@@ -116,7 +127,8 @@ it delivered more than about a second (and a round trip) before, and treat the
 hint as one without `n` (4.4).
 
 A program MUST NOT send hints for input that is not shown as typed, such as
-passwords. If such a field takes the focus, it MUST send `-` first.
+passwords. If such a field takes the focus, it MUST send `-` first. It MUST also
+send `-` before it lets another program use the terminal.
 
 ### 3.3 Ops
 
@@ -151,7 +163,8 @@ when a mode without text entry starts, and before it exits.
 ### 4.1 Keys
 
 The terminal keeps the input it has sent since the oldest `n` it may still need,
-with byte offsets. A key is classified by what the user pressed, not by its
+with byte offsets. It MAY limit how much (64 KiB is plenty); when input is
+dropped it predicts nothing until the next hint. A key is classified by what the user pressed, not by its
 encoding, so legacy and kitty encodings act the same. Key release events are
 no-ops.
 
@@ -183,8 +196,12 @@ Drawing SHOULD wait for the end of a synchronized update.
 Some programs cannot see their input as bytes (an editor plugin, for example).
 They leave out `n`. The terminal then finds how far the program has got by
 content: it takes the smallest number of keys, past those already counted, whose
-prediction gives the new frame's text and caret on that row. If none does, it
-treats all keys sent before the last round trip as handled and the rest as not.
+prediction gives the new frame's text and caret on that row.
+
+If none does, a terminal that has a part on the program's side of the network
+uses the input that part had delivered when the frame was written. Any other
+terminal draws nothing until a hint matches, or arrives after no key has been
+sent for a second and a round trip.
 
 This is a guess, and can be wrong for repeated characters. Programs that can
 count SHOULD count.
@@ -202,6 +219,11 @@ A hint is dead after
   can tell.
 
 Spinners, clocks and streamed output elsewhere on the screen do not end it.
+
+**While the cursor is not at the caret, a terminal MUST NOT draw a prediction**,
+even if the hint is alive. A program that starts another and forgets `-`, or
+crashes, leaves its last hint behind; if the other one asks for a password, the
+cursor is at that prompt, and what is typed must not appear at the old caret.
 
 ### 4.6 Presentation
 
@@ -228,8 +250,10 @@ positions.
 - A hostile program can only make the terminal draw the user's own typing, for
   at most a round trip, within the program's own row. It could do that anyway.
 - The danger is showing typed secrets. A program that crashes with a live hint
-  may leave a password prompt behind. Terminals MUST apply 4.5, and MUST NOT
-  predict while the tty has echo off and line input on, if they can tell.
+  or starts another may leave the hint alive at a password prompt. Terminals
+  MUST apply 4.5, above all the rule about the cursor. A terminal that can see
+  the tty MUST also not predict while echo is off and line input on, whether or
+  not the program sends hints.
 - The reply is a constant. It contains nothing a program can choose.
 
 ## 7. Open questions
@@ -245,6 +269,6 @@ positions.
     at start:       write "\e]7600;?\e\\"
     on the reply:   n = 0; on = true
     on each input:  n += number of bytes, once handled
-    end of frame:   move cursor to caret; reset SGR
+    end of frame:   move cursor to caret; set SGR as for typed text
                     if on: write "\e]7600;n={n}:b={before}:a={after}:w={room}\e\\"
     on blur/exit:   write "\e]7600;-\e\\"

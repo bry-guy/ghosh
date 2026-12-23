@@ -205,6 +205,11 @@ func (o *overlay) draw(b []byte) []byte {
 	if !changed || !o.screen.CanOverlay() || o.screen.Held() {
 		return b
 	}
+	// The cursor rests at the caret. If it is elsewhere, something else may be
+	// reading, such as a password prompt (spec 4.5).
+	if x, y := o.screen.Cursor(); y != o.y || x != o.x+o.before {
+		return b
+	}
 	want, caret := o.want(f)
 	var diff []int
 	for i := range want {

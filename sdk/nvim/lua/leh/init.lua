@@ -40,6 +40,23 @@ local function special(before)
   return table.concat(vim.tbl_keys(set))
 end
 
+-- What typed text looks like when there is none before the caret to copy.
+local function pen()
+  local hl = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+  local s = "\27[m"
+  for code, name in pairs({ [38] = "fg", [48] = "bg" }) do
+    local c = hl[name]
+    if vim.o.termguicolors then
+      if c then
+        s = s .. ("\27[%d;2;%d;%d;%dm"):format(code, math.floor(c / 65536), math.floor(c / 256) % 256, c % 256)
+      end
+    elseif hl["cterm" .. name] then
+      s = s .. ("\27[%d;5;%dm"):format(code, hl["cterm" .. name])
+    end
+  end
+  return s
+end
+
 local function hint()
   local mode = vim.api.nvim_get_mode().mode
   if (mode ~= "i" and mode ~= "ic" and mode ~= "R") or vim.fn.reg_recording() ~= "" then
@@ -75,7 +92,7 @@ local function hint()
   s = s .. "\27\\"
   hinted, last = true, s
   -- The pen is nvim's to manage: set it only around the hint.
-  send("\27" .. "7\27[m" .. s .. "\27" .. "8")
+  send("\27" .. "7" .. pen() .. s .. "\27" .. "8")
 end
 
 local queued = false
