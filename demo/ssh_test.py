@@ -29,7 +29,7 @@ class Term:
         self.out = b""
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
-            os.environ["ORANGEADE_SOCKET"] = clip
+            os.environ["ORANGEADE_SOCKET"], os.environ["HOME"] = clip, work
             os.execv(ghosh, [ghosh, *args])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 90, 0, 0))
     def read(self, secs):
@@ -82,16 +82,44 @@ assert t.out.count(b"offline\r\n") == 1, "input was run twice"
 ok("exactly once")
 assert forwarded(); ok("port forwarding after the resume")
 
+def close(t):  # what a terminal does when its window closes
+    os.close(t.fd); os.waitpid(t.pid, 0)
+def sessions(): return subprocess.run([ghosh, "--list", *where], capture_output=True, text=True).stdout.split()
+def running(what): return subprocess.run(["ssh", *where, f"pgrep -fx '{what}'"], capture_output=True).returncode == 0
+
 t.send("echo before''close\r"); t.until(b"beforeclose\r\n")
-os.kill(t.pid, signal.SIGHUP); os.waitpid(t.pid, 0); os.close(t.fd); time.sleep(0.3)
-t = Term("--resume", *where); t.until(b"beforeclose"); ok("reattached with the screen")
+with open(work + "/.ghosh", "w") as f: f.write("on-close keep\n")
+os.close(t.fd); os.waitpid(t.pid, 0)  # it read the setting when it started, so this one ends
+assert not sessions(); ok("closing the window ends the session")
+
+t = Term(*where, "bash", "--norc"); t.until(b"$ ")
+t.send("echo before''close\r"); t.until(b"beforeclose\r\n"); close(t); time.sleep(0.3)
+a = Term("--resume", *where); a.until(b"beforeclose"); ok("on-close keep: reattached with the screen")
+os.remove(work + "/.ghosh")
+
+t = Term("--resume", *where); t.until(b"beforeclose")
+a.until(b"another window"); _, st = os.waitpid(a.pid, 0); ok("a second window takes over, and the first says so")
+t.out = b""; t.send("echo st''ill\r"); t.until(b"still\r\n"); ok("and keeps it")
+
+b = Term(*where, "sleep 98761"); b.read(1); assert running("sleep 98761")
+close(b); time.sleep(0.5); assert not running("sleep 98761"); ok("closing the window ends the program")
+b = Term(*where, "sleep 98762"); b.read(1)
+open(down, "w").close(); os.kill(b.ssh_pid(), signal.SIGKILL); b.read(0.3); os.close(b.fd); time.sleep(2)
+os.remove(down); os.waitpid(b.pid, 0); time.sleep(0.5)
+assert not running("sleep 98762"); ok("also when offline for a moment")
+
 t.send("exit 7\r"); t.read(1.5)
 _, st = os.waitpid(t.pid, 0)
 assert os.waitstatus_to_exitcode(st) == 7, os.waitstatus_to_exitcode(st)
 ok("exit code")
-left = subprocess.run([ghosh, "--list", *where], capture_output=True, text=True).stdout.split()
-assert not left, left
+assert not sessions(), sessions()
 ok("nothing left behind")
+
+t = Term(*where, "sleep 98763"); t.read(1); id = sessions()[0]
+files = lambda: subprocess.run(["ssh", *where, f'find "${{XDG_RUNTIME_DIR:-/nowhere}}/ghosh" ~/.local/state/ghosh -name "{id}*" 2>/dev/null'], capture_output=True, text=True).stdout.split()
+assert files()
+subprocess.run(["ssh", *where, f"pkill -KILL -f '[_]session {id}'"]); t.read(2); os.waitpid(t.pid, 0)
+assert not files(), files(); ok("a killed server leaves no files")
 
 r = subprocess.run([ghosh, *where, "cat; echo err >&2; exit 5"], input=b"a\0b", capture_output=True)
 assert (r.stdout, r.returncode) == (b"a\0b", 5) and b"err" in r.stderr, r

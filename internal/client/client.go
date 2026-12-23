@@ -2,12 +2,14 @@
 package client
 
 import (
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"time"
 
 	"github.com/bry-guy/ghosh/internal/vt"
@@ -34,6 +36,10 @@ type Config struct {
 	Ready func(session string)
 	// Fatal reports whether an error from Dial is no use trying again after.
 	Fatal func(error) bool
+	// Closed gets a value when the user's window is gone. The session ends
+	// too, unless Keep is set.
+	Closed <-chan os.Signal
+	Keep   bool
 }
 
 type frame struct {
@@ -57,6 +63,7 @@ type client struct {
 	streams map[uint32]net.Conn
 	tail    string // the last keys, to spot the way out while offline
 
+	id      string // this window
 	session string
 	seq     uint64 // next event wanted
 	unseen  int    // bytes shown since the last Ack
@@ -75,11 +82,20 @@ type joined struct {
 // ErrLeft is returned when the user left a session that can't be reached.
 var ErrLeft = errors.New("disconnected; the session is still there")
 
+// ErrTaken is returned when the session was opened in another window.
+var ErrTaken = errors.New("the session was opened in another window")
+
+// ErrClosed is returned when the user closed the window.
+var ErrClosed = errors.New("closed")
+
 var errGone = errors.New("the session has ended")
 
 const (
 	pingEvery = 3 * time.Second
 	deadAfter = 10 * time.Second
+	// closeWait is how long to try to end the session after its window has
+	// closed.
+	closeWait = 10 * time.Second
 )
 
 // Run attaches until the program ends and returns its exit code.
@@ -89,7 +105,7 @@ func Run(cfg Config) (int, error) {
 		return 1, err
 	}
 	defer screen.Close()
-	c := &client{Config: cfg, session: cfg.Session, screen: screen, over: newOverlay(screen), frames: make(chan frame, 256), joined: make(chan joined, 1), streams: map[uint32]net.Conn{}}
+	c := &client{Config: cfg, id: rand.Text(), session: cfg.Session, screen: screen, over: newOverlay(screen), frames: make(chan frame, 256), joined: make(chan joined, 1), streams: map[uint32]net.Conn{}}
 	j := c.connect(c.hello())
 	if j.err != nil {
 		return 1, j.err
@@ -103,6 +119,7 @@ func Run(cfg Config) (int, error) {
 	defer ping.Stop()
 
 	keys := make(chan []byte)
+	eof := make(chan struct{})
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
@@ -117,6 +134,7 @@ func Run(cfg Config) (int, error) {
 				}
 			}
 			if err != nil {
+				close(eof)
 				return
 			}
 		}
@@ -129,6 +147,10 @@ func Run(cfg Config) (int, error) {
 				return 1, ErrLeft
 			}
 			c.key(b)
+		case <-c.Closed:
+			return 255, c.close()
+		case <-eof:
+			return 255, c.close()
 		case <-ping.C:
 			if c.conn == nil {
 				continue
@@ -157,7 +179,7 @@ func Run(cfg Config) (int, error) {
 }
 
 func (c *client) hello() wire.HelloMsg {
-	return wire.HelloMsg{V: wire.Version, Session: c.session, Seq: c.seq, Cols: c.Size.Cols, Rows: c.Size.Rows, Cmd: c.Cmd, Env: c.Env}
+	return wire.HelloMsg{V: wire.Version, Session: c.session, Seq: c.seq, Client: c.id, Again: c.gen > 0, Cols: c.Size.Cols, Rows: c.Size.Rows, Cmd: c.Cmd, Env: c.Env}
 }
 
 // connect dials and says hello. It doesn't touch the client's state, so it
@@ -181,6 +203,9 @@ func (c *client) connect(hello wire.HelloMsg) (j joined) {
 	}
 	if t != wire.Welcome || json.Unmarshal(b, &j.welcome) != nil {
 		return joined{err: errors.New("unexpected reply from the server")}
+	}
+	if j.welcome.Taken {
+		return joined{err: ErrTaken}
 	}
 	if j.welcome.Err != "" {
 		return joined{err: fmt.Errorf("%w: %s", errGone, j.welcome.Err)}
@@ -233,7 +258,7 @@ func (c *client) rejoin() {
 		wait := 100 * time.Millisecond
 		for {
 			j := c.connect(hello)
-			if j.err == nil || errors.Is(j.err, errGone) || c.Fatal != nil && c.Fatal(j.err) {
+			if j.err == nil || errors.Is(j.err, errGone) || errors.Is(j.err, ErrTaken) || c.Fatal != nil && c.Fatal(j.err) {
 				c.joined <- j
 				return
 			}
@@ -303,6 +328,8 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 	switch f.typ {
 	case wire.Pong:
 		return 0, false, nil
+	case wire.Taken:
+		return 1, false, ErrTaken
 	case wire.Open, wire.Data, wire.Close:
 		c.stream(f.typ, f.b)
 		return 0, false, nil
@@ -362,6 +389,36 @@ func (c *client) finish() {
 			}
 		case <-late:
 			return
+		}
+	}
+}
+
+// close ends the session with its window, if it can be reached.
+func (c *client) close() error {
+	if c.Keep {
+		return ErrClosed
+	}
+	c.send(wire.Hangup)
+	late := time.After(closeWait)
+	for {
+		select {
+		case j := <-c.joined:
+			if j.err != nil {
+				return ErrClosed
+			}
+			c.join(j)
+			c.send(wire.Hangup)
+		case f := <-c.frames:
+			switch {
+			case f.conn != c.gen:
+			case f.err != nil:
+				c.lose()
+				c.rejoin()
+			case f.typ == wire.Hangup, f.typ == wire.Taken, f.typ&^wire.More == wire.Exit:
+				return ErrClosed
+			}
+		case <-late:
+			return ErrClosed
 		}
 	}
 }

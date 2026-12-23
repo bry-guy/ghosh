@@ -150,7 +150,9 @@ func (h *Host) start(verb string, opts ...string) (io.ReadWriteCloser, error) {
 	// Ours come first: ssh uses the first value it gets.
 	args := append(opts, "-T", "-o", "RemoteCommand=none", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2")
 	args = append(append(args, h.Options...), "--", h.Host, script(verb))
-	cmd := exec.Command(h.SSH, args...)
+	// ssh must outlive the window long enough to end the session, and the
+	// system tells both of us when it closes.
+	cmd := exec.Command("/bin/sh", append([]string{"-c", `trap "" HUP; exec "$@"`, "sh", h.SSH}, args...)...)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

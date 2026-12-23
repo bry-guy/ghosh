@@ -29,6 +29,13 @@ const (
 	Data  Type = 'd'
 	Close Type = 'c'
 
+	// The session was opened in another window. Server to client.
+	Taken Type = 'T'
+
+	// The user closed the window: end the session. The server answers with
+	// the same.
+	Hangup Type = 'U'
+
 	// Either way.
 	Ping Type = 'P' // echoed back as Pong
 	Pong Type = 'Q'
@@ -44,6 +51,8 @@ type HelloMsg struct {
 	V          int    `json:"v"`
 	Session    string `json:"session,omitempty"` // resume this one
 	Seq        uint64 `json:"seq,omitempty"`     // next seq wanted
+	Client     string `json:"client,omitempty"`  // the same for every connection of a window
+	Again      bool   `json:"again,omitempty"`   // reconnecting, not opening
 	Cols, Rows int
 	Cmd        []string `json:"cmd,omitempty"`
 	Env        []string `json:"env,omitempty"`
@@ -54,6 +63,7 @@ type WelcomeMsg struct {
 	Session string `json:"session"`
 	In      uint64 `json:"in"` // input accepted so far
 	Err     string `json:"err,omitempty"`
+	Taken   bool   `json:"taken,omitempty"` // Err is that another window has it
 }
 
 type ExitMsg struct {

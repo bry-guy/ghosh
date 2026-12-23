@@ -85,6 +85,9 @@ type Session struct {
 	mark   uint64 // client bytes accepted before the reply to "?"
 
 	client  io.ReadWriteCloser
+	owner   string        // the window that has the session
+	hungUp  chan struct{} // closed when its user closed it
+	closed  sync.Once
 	left    time.Time // when the last client went
 	streams map[uint32]net.Conn
 	lastID  uint32
@@ -112,7 +115,7 @@ func Start(id string, argv, env []string, cols, rows int) (*Session, error) {
 		f.Close()
 		return nil, err
 	}
-	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen}
+	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen, hungUp: make(chan struct{})}
 	s.synth = synth.New(screen, synth.OpenPrompts(promptsFile()), s.program)
 	s.changed = sync.NewCond(&s.mu)
 	go s.readPty()
@@ -397,11 +400,23 @@ func (s *Session) resize(cols, rows int) {
 // client replaces the one before.
 func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 	defer conn.Close()
+	s.mu.Lock()
+	if h.Again && h.Client != s.owner {
+		s.mu.Unlock()
+		return errors.Join(errTaken, wire.WriteJSON(conn, wire.Welcome, wire.WelcomeMsg{Err: errTaken.Error(), Taken: true}))
+	}
+	s.owner = h.Client
+	s.mu.Unlock()
 	s.resize(h.Cols, h.Rows)
 
 	s.mu.Lock()
-	if s.client != nil {
-		s.client.Close()
+	if old := s.client; old != nil {
+		// It may be dead, so don't wait for it.
+		time.AfterFunc(time.Second, func() { old.Close() })
+		go func() {
+			_ = wire.Write(old, wire.Taken)
+			old.Close()
+		}()
 	}
 	s.dropStreams()
 	conn = &lockedConn{ReadWriteCloser: conn}
@@ -480,6 +495,15 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 				}
 			case wire.Data, wire.Close:
 				s.stream(t, b)
+			case wire.Hangup:
+				s.mu.Lock()
+				ours := s.client == conn
+				s.mu.Unlock()
+				if ours {
+					_ = write(wire.Hangup)
+					s.closed.Do(func() { close(s.hungUp) })
+				}
+				return
 			case wire.Ping:
 				if write(wire.Pong, b) != nil {
 					return
@@ -616,6 +640,8 @@ func (s *Session) dropStreams() {
 		delete(s.streams, id)
 	}
 }
+
+var errTaken = errors.New("the session was opened in another window")
 
 func isClosed(c chan struct{}) bool {
 	select {

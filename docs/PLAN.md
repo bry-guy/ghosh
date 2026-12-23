@@ -8,6 +8,8 @@
 | Guessing happens on the server only | It sits next to the program, with no delay, so it can see what each key did. It makes ordinary hints, so the client has one code path. |
 | Output bytes go to your terminal untouched | Scrollback, images, links and key protocols keep working. |
 | A shadow libghostty screen on each side | Client: to erase a prediction. Server: for reattach, and to make hints. |
+| Closing the window ends the session; losing the network doesn't | As ssh. If the host can't be reached within 10 s of closing, the session stays. |
+| One window per session; the newest wins | A window that reconnects can't take it back. |
 | Transport is ssh's stdin and stdout | Your keys, config and firewalls already work. |
 | Go with `go.mitchellh.com/libghostty` | One static binary, cross-built with `zig cc`; orangeade is Go too. |
 

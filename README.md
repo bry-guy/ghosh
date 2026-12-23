@@ -4,7 +4,7 @@ ssh, but typing shows at once and sessions survive the network.
 
     ghosh host                same options and config as ssh
     ghosh host claude
-    ghosh --resume host       back to a session you left
+    ghosh --resume host       back to a session that is still running
     ghosh --local --lag 200ms nvim      see it without a host
 
 **Why.** Over ssh every key waits for a round trip. mosh hides that by guessing
@@ -64,8 +64,13 @@ work, and it needs no open port and no setup: it copies itself to
 - Pipes, scripts, `-N`, `-W`, and hosts that can't run ghosh go to plain ssh.
   `scp`, `rsync` and `git` keep using ssh themselves.
 
-Closing the window leaves the session running, unlike ssh. A shell with nothing
-running in it is ended after a week.
+Closing the window ends the session, as with ssh. To have only the program itself
+end it, put this in `~/.ghosh` on your machine:
+
+    on-close keep
+
+`ghosh --resume host` then brings it back. A kept shell with nothing running in it
+is ended after a week.
 
 ## Install
 

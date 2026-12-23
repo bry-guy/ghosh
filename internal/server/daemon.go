@@ -43,6 +43,13 @@ func dir() (string, error) {
 	return d, os.Chmod(d, 0o700)
 }
 
+// remove deletes the files of a session that has ended.
+func remove(path string) {
+	for _, ext := range []string{".sock", ".clip", ".agent", ".log", ".info"} {
+		os.Remove(path + ext)
+	}
+}
+
 // List is the sessions on this machine, one line each: id, start, command.
 func List() []string {
 	d, err := dir()
@@ -58,7 +65,7 @@ func List() []string {
 		}
 		c, err := net.Dial("unix", p)
 		if err != nil {
-			os.Remove(p) // its daemon is gone
+			remove(filepath.Join(d, id)) // its daemon was killed
 			continue
 		}
 		c.Close()
@@ -124,6 +131,7 @@ func join(id string) (net.Conn, error) {
 	if !fresh {
 		c, err := net.Dial("unix", path+".sock")
 		if err != nil {
+			remove(path)
 			return nil, errors.New("no such session")
 		}
 		return c, nil
@@ -178,9 +186,7 @@ func Daemon(id string) error {
 	defer func() {
 		l.Close()
 		clip.Close()
-		for _, ext := range []string{".agent", ".log", ".info"} {
-			os.Remove(path + ext)
-		}
+		remove(path)
 	}()
 
 	var s *Session
@@ -197,6 +203,7 @@ func Daemon(id string) error {
 	}()
 	ended := make(chan struct{})
 	var expire <-chan time.Time
+	var hungUp <-chan struct{}
 	idle := time.NewTicker(time.Hour)
 	defer idle.Stop()
 	start := time.After(30 * time.Second) // a client that never says hello
@@ -219,6 +226,7 @@ func Daemon(id string) error {
 					c.Close()
 					return err
 				}
+				hungUp = s.hungUp
 				what := strings.Join(h.Cmd, " ")
 				if what == "" {
 					what = "shell"
@@ -238,6 +246,10 @@ func Daemon(id string) error {
 			if s != nil && s.Abandoned(abandoned) {
 				s.Hangup()
 			}
+		case <-hungUp:
+			// As sshd does. The pty closes with this process, and the
+			// system then tells the programs in it.
+			return nil
 		case <-told:
 			return nil
 		case <-expire:
