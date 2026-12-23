@@ -37,18 +37,32 @@ useful to any terminal.
 
 Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 
-- [~] 1 Spec draft; outside review
-- [x] 2 `leh` package. Check: `go test ./leh`
-- [x] 3 `internal/predict`. Check: `go test ./internal/predict`
-- [x] 4 `internal/vt`. Check: `go test ./internal/vt`
-- [x] 5 `internal/wire`, server and client over a local pipe with `--lag`. Check: `ghosh --local --lag 200ms -- nvim`
-- [x] 6 `cmd/lagbench`. Check: numbers for ssh-like passthrough and ghosh on the same program
-- [~] 7 Native hints. Done: pi (`sdk/pi`), nvim (`sdk/nvim`). In progress: emacs, JS SDK. Also `leh check`
-- [~] 8 Server hint synthesis for programs without hints: shells, claude, codex, agy
-- [ ] 9 ssh transport: `ghosh host`, install itself on the host, reconnect and resume
-- [ ] 10 Clipboard and URL opening through orangeade
-- [ ] 11 Results and write-up in demo/
-- [ ] 12 Later: QUIC transport, wrapping in the spec, macOS and arm64 builds in CI
+- [~] 1 Spec draft. Outside review still to be taken in
+- [x] 2 `leh` package. `go test ./leh`
+- [x] 3 `internal/predict`. `go test ./internal/predict`
+- [x] 4 `internal/vt`. `go test ./internal/vt`
+- [x] 5 Session, client, simulated link. `ghosh -local -lag 200ms -- nvim`
+- [x] 6 `cmd/lagbench`, `demo/bench.sh`, `demo/table.py`
+- [~] 7 Native hints. Done: pi, nvim. In progress: `sdk/js`, `sdk/emacs`
+- [x] 8 `internal/synth`: hints for programs that send none. Checked with bash, claude, codex
+- [x] 9 ssh transport, self-install, resume. `demo/ssh_test.py host`
+- [x] 10 Clipboard socket for orangeade. Checked with an echo server, not yet with a Mac clipboard
+- [ ] 11 `cmd/leh check -- prog`: run a program with no lag, type, and compare each hint with the screen
+- [ ] 12 agy: needs Bryan to finish its first-run wizard (it asks about data collection), then add to `demo/apps.sh`
+- [ ] 13 mosh in the benchmark (`conda:mosh`; needs a UDP relay with lag)
+- [ ] 14 macOS and arm64 builds, so that a Mac can install on a Linux host (`ghosh-linux-amd64` beside the binary)
+- [ ] 15 Client tests: `internal/client` is only covered end to end
+- [ ] 16 Wrapping: typing stops being predicted for a round trip at the end of a row
+- [ ] 17 QUIC transport: over ssh, one lost packet still delays all output behind it
+
+## Known gaps
+
+- Synthesized hints: shells with inline suggestions (fish, zsh-autosuggestions)
+  get no prediction while a suggestion shows.
+- pi asks for hints once per session. After an external editor its count is off;
+  the server notices and falls back to matching (spec 3.2).
+- A large clipboard image shares the connection with keys.
+- Sessions left behind stay until their program ends. `ghosh -l host` lists them.
 
 ## Working here
 
