@@ -172,6 +172,9 @@ func (e *Engine) apply(f *Field, k key) bool {
 			return false
 		}
 		g := Glyph{string(k.r), e.style, w}
+		if last >= 0 {
+			g.Style = f.Left[last].Style
+		}
 		switch {
 		case can(leh.Insert):
 			if width(f.Right)+w >= f.Room {

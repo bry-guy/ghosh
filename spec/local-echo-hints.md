@@ -98,13 +98,22 @@ whether or not the cursor is visible. The program moves the cursor to the caret
 (most already do, for input methods) and then sends the hint. No coordinates
 are sent, so nothing depends on screen origin, scrolling or panes.
 
-**The text style is the SGR state** when the sequence is parsed. Inserted text
-is drawn with it.
+**Inserted text looks like the character before it** (the last of the `b`
+cells). If `b` is 0 it has the SGR state at the time the sequence is parsed.
 
-A hint describes the frame it ends. A program SHOULD send it as the last thing
-in the frame, inside the synchronized update (mode 2026) if it uses one, and
-MUST send one with every frame that changes the field, the caret, or `n`.
-Frames that change none of these need no hint.
+**A hint describes the whole frame it is in**, and takes effect when that frame
+is complete. Inside a synchronized update (mode 2026) that is when the update
+ends, so the hint may come anywhere in it, such as in the middle of the caret's
+line; it stays attached to its cell if later output scrolls. Without
+synchronized updates the hint MUST be the last thing in the frame.
+
+A program MUST send a hint with every frame that changes the field, the caret,
+or `n`. Frames that change none of these need no hint.
+
+A count that is too low is worse than none: the terminal would keep showing
+keys that are long gone. A terminal SHOULD ignore an `n` that leaves out input
+it delivered more than about a second (and a round trip) before, and treat the
+hint as one without `n` (4.4).
 
 A program MUST NOT send hints for input that is not shown as typed, such as
 passwords. If such a field takes the focus, it MUST send `-` first.

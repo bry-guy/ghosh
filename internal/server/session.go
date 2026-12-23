@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 
@@ -48,6 +49,17 @@ type Session struct {
 	accepted  uint64 // client bytes taken
 	delivered uint64 // client bytes written to the pty
 	items     []input
+
+	// What had been delivered a while ago. A hint that has not counted it by
+	// now comes from a program whose count is off (spec 3.2).
+	settled   uint64
+	settledAt time.Time
+	pending   uint64
+
+	// Output that comes after a hint and before the next is held a moment, so
+	// that a frame and its hint reach the client together.
+	hinted bool
+	hold   time.Time
 
 	marked bool
 	mark   uint64 // client bytes accepted before the reply to "?"
@@ -112,6 +124,10 @@ func (s *Session) readPty() {
 			s.split.split(buf[:n], func(b []byte) {
 				s.screen.Write(b)
 				s.add(wire.Output, b)
+				if s.hinted && s.hold.IsZero() {
+					s.hold = time.Now().Add(holdTime)
+					time.AfterFunc(holdTime, s.wake)
+				}
 			}, s.osc)
 			s.mu.Unlock()
 		}
@@ -139,12 +155,33 @@ func (s *Session) readPty() {
 	s.pty.Close()
 }
 
+const (
+	settleTime = time.Second
+	holdTime   = 8 * time.Millisecond
+)
+
+func (s *Session) wake() {
+	s.mu.Lock()
+	s.changed.Broadcast()
+	s.mu.Unlock()
+}
+
+// settle moves settled up to what was delivered at least settleTime ago. The
+// lock is held.
+func (s *Session) settle() {
+	if now := time.Now(); now.Sub(s.settledAt) > settleTime {
+		s.settled, s.pending, s.settledAt = s.pending, s.delivered, now
+	}
+}
+
 // osc handles one OSC 7600 from the program. The lock is held.
 func (s *Session) osc(body string) {
 	kind, h, err := leh.Parse(body)
 	if err != nil {
 		return
 	}
+	s.hold = time.Time{}
+	s.hinted = kind == leh.KindHint
 	switch kind {
 	case leh.KindAsk:
 		s.items = append(s.items, input{[]byte(leh.Reply), true})
@@ -157,9 +194,10 @@ func (s *Session) osc(body string) {
 		if !s.marked {
 			return
 		}
+		s.settle()
 		if h.HasN {
 			h.N += s.mark
-			if h.N > s.accepted {
+			if h.N > s.accepted || h.N < s.settled {
 				h.N, h.HasN = 0, false // the count is off; don't trust it
 			}
 		}
@@ -291,9 +329,10 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 
 	for {
 		s.mu.Lock()
-		for next == s.first+uint64(len(s.log)) && !s.done && !isClosed(gone) {
+		for (next == s.first+uint64(len(s.log)) || time.Now().Before(s.hold)) && !s.done && !isClosed(gone) {
 			s.changed.Wait()
 		}
+		s.hold = time.Time{}
 		if isClosed(gone) {
 			s.mu.Unlock()
 			return io.ErrClosedPipe
@@ -305,8 +344,12 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 		batch := s.log[next-s.first:]
 		batch = batch[:len(batch):len(batch)]
 		s.mu.Unlock()
-		for _, e := range batch {
-			if err := write(e.typ, wire.U64(next), e.data); err != nil {
+		for i, e := range batch {
+			t := e.typ
+			if i < len(batch)-1 {
+				t |= wire.More
+			}
+			if err := write(t, wire.U64(next), e.data); err != nil {
 				return err
 			}
 			next++
@@ -324,4 +367,11 @@ func isClosed(c chan struct{}) bool {
 	default:
 		return false
 	}
+}
+
+// ScreenText is what the program has drawn, as text.
+func (s *Session) ScreenText() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.screen.Text()
 }

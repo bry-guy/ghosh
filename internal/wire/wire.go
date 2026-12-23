@@ -28,6 +28,10 @@ const (
 	Pong Type = 'Q'
 )
 
+// More marks an event that belongs with the next one. The client shows a group
+// at once.
+const More Type = 0x80
+
 const Version = 1
 
 type HelloMsg struct {

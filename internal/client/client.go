@@ -41,6 +41,7 @@ type client struct {
 	conn   io.ReadWriteCloser
 	gen    int
 	frames chan frame
+	group  []frame // events waiting for the rest of their group
 
 	session string
 	seq     uint64 // next event wanted
@@ -181,52 +182,48 @@ func (c *client) resize(s Size) {
 	_ = wire.Write(c.conn, wire.Resize, binary.BigEndian.AppendUint16(b, uint16(s.Rows)))
 }
 
-// batch handles f and any frames that are already here, then draws once.
+// batch takes f. When its group is complete it is drawn as one update.
 func (c *client) batch(f frame) (code int, exited bool, err error) {
-	var out []byte
-	for {
-		if f.conn == c.gen {
-			if f.err != nil {
-				c.show(out)
-				return 1, false, c.reconnect()
-			}
-			switch f.typ {
-			case wire.Output, wire.Hint, wire.Exit:
-				seq, delivered, b, err := wire.Event(f.b)
-				if err != nil {
-					return 1, false, err
-				}
-				c.seq = seq + 1
-				c.ack(delivered)
-				switch f.typ {
-				case wire.Output:
-					if len(out) == 0 {
-						out = c.over.erase(out)
-					}
-					c.screen.Write(b)
-					out = append(out, b...)
-					c.over.check()
-				case wire.Hint:
-					if len(out) == 0 {
-						out = c.over.erase(out)
-					}
-					c.hint(string(b), delivered)
-				case wire.Exit:
-					var x wire.ExitMsg
-					_ = json.Unmarshal(b, &x)
-					c.over.engine.Off()
-					c.show(out)
-					return x.Code, true, nil
-				}
-			}
-		}
-		select {
-		case f = <-c.frames:
-			continue
-		default:
-		}
-		break
+	if f.conn != c.gen {
+		return 0, false, nil
 	}
+	if f.err != nil {
+		c.group = nil // the server sends it again
+		return 1, false, c.reconnect()
+	}
+	c.group = append(c.group, f)
+	if f.typ&wire.More != 0 {
+		return 0, false, nil
+	}
+	group := c.group
+	c.group = nil
+
+	out := c.over.erase(nil)
+	for _, f := range group {
+		switch t := f.typ &^ wire.More; t {
+		case wire.Output, wire.Hint, wire.Exit:
+			seq, delivered, b, err := wire.Event(f.b)
+			if err != nil {
+				return 1, false, err
+			}
+			c.seq = seq + 1
+			c.ack(delivered)
+			switch t {
+			case wire.Output:
+				c.screen.Write(b)
+				out = append(out, b...)
+			case wire.Hint:
+				c.hint(string(b), delivered)
+			case wire.Exit:
+				var x wire.ExitMsg
+				_ = json.Unmarshal(b, &x)
+				c.over.engine.Off()
+				c.show(out)
+				return x.Code, true, nil
+			}
+		}
+	}
+	c.over.settle()
 	c.show(out)
 	return 0, false, nil
 }
@@ -234,11 +231,13 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 func (c *client) hint(seq string, delivered uint64) {
 	const start, end = len("\x1b]7600;"), len("\x1b\\")
 	if c.NoPredict || len(seq) < start+end {
+		c.over.off()
 		c.over.engine.Off()
 		return
 	}
 	kind, h, err := leh.Parse(seq[start : len(seq)-end])
 	if err != nil || kind != leh.KindHint {
+		c.over.off()
 		c.over.engine.Off()
 		return
 	}

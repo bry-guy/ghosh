@@ -16,8 +16,15 @@ type Screen struct {
 	t *libghostty.Terminal
 }
 
-func New(cols, rows int) (*Screen, error) {
-	t, err := libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)))
+func New(cols, rows int) (*Screen, error) { return NewReplying(cols, rows, nil) }
+
+// NewReplying also answers the program's queries, as a user's terminal does.
+func NewReplying(cols, rows int, reply func([]byte)) (*Screen, error) {
+	opts := []libghostty.TerminalOption{libghostty.WithSize(uint16(cols), uint16(rows))}
+	if reply != nil {
+		opts = append(opts, libghostty.WithWritePty(func(_ *libghostty.Terminal, b []byte) { reply(b) }))
+	}
+	t, err := libghostty.NewTerminal(opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -46,6 +53,33 @@ func (s *Screen) Cursor() (x, y int) {
 }
 
 func (s *Screen) CursorVisible() bool { v, _ := s.t.CursorVisible(); return v }
+
+// Mark is a cell that is followed as the screen scrolls.
+type Mark struct {
+	s   *Screen
+	ref *libghostty.TrackedGridRef
+}
+
+// MarkCursor marks the cursor's cell. It returns nil if that fails.
+func (s *Screen) MarkCursor() *Mark {
+	x, y := s.Cursor()
+	ref, err := s.t.TrackGridRef(libghostty.Point{Tag: libghostty.PointTagActive, X: uint16(x), Y: uint32(y)})
+	if err != nil {
+		return nil
+	}
+	return &Mark{s, ref}
+}
+
+// Cell is where the marked cell is now; ok is false if it left the screen.
+func (m *Mark) Cell() (x, y int, ok bool) {
+	if !m.ref.HasValue() {
+		return 0, 0, false
+	}
+	p, err := m.ref.Point(libghostty.PointTagActive)
+	return int(p.X), int(p.Y), err == nil
+}
+
+func (m *Mark) Close() { m.ref.Close() }
 
 // Alt reports whether the alternate screen is active.
 func (s *Screen) Alt() bool {

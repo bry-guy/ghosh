@@ -22,8 +22,17 @@ type overlay struct {
 	cells        []predict.Glyph
 	pen          string
 
-	drawn []int // columns now showing a prediction
-	moved bool  // the cursor is at the predicted caret
+	// A hint waits here until its frame has been drawn (spec 3.2).
+	waiting *waiting
+	drawn   []int // columns now showing a prediction
+	moved   bool  // the cursor is at the predicted caret
+}
+
+type waiting struct {
+	hint      leh.Hint
+	delivered uint64
+	pen       string
+	at        *vt.Mark
 }
 
 func newOverlay(s *vt.Screen) *overlay {
@@ -32,15 +41,48 @@ func newOverlay(s *vt.Screen) *overlay {
 
 // hint takes a hint at the screen's cursor.
 func (o *overlay) hint(h leh.Hint, delivered uint64) {
+	o.off()
+	if m := o.screen.MarkCursor(); m != nil {
+		o.waiting = &waiting{h, delivered, o.screen.Pen(), m}
+	}
+}
+
+// off ends the hint. The engine keeps its field, to match the next one.
+func (o *overlay) off() {
+	if o.waiting != nil {
+		o.waiting.at.Close()
+		o.waiting = nil
+	}
+}
+
+// settle is called when the output so far can be shown. It starts the hint
+// that came with it, or ends the last one if its row has changed.
+func (o *overlay) settle() {
+	if o.screen.Held() {
+		return
+	}
+	if o.waiting == nil {
+		o.check()
+		return
+	}
+	w := o.waiting
+	x, y, ok := w.at.Cell()
+	o.off()
+	if !ok {
+		o.engine.Off()
+		return
+	}
+	o.start(w.hint, w.delivered, w.pen, x, y)
+}
+
+func (o *overlay) start(h leh.Hint, delivered uint64, pen string, cx, cy int) {
 	cols, _ := o.screen.Size()
-	cx, cy := o.screen.Cursor()
 	h.Room = min(h.Room, cols-cx)
 	if h.Before > cx || h.After > h.Room {
 		o.engine.Off()
 		return
 	}
 	cells := o.screen.Row(cy, cx-h.Before, h.Before+h.Room)
-	pen := o.screen.Pen()
 	f := predict.Field{Room: h.Room}
 	for i, g := range cells {
 		if i >= h.Before+h.After {

@@ -38,13 +38,13 @@ useful to any terminal.
 Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 
 - [~] 1 Spec draft; outside review
-- [ ] 2 `leh` package. Check: `go test ./leh`
-- [ ] 3 `internal/predict`. Check: `go test ./internal/predict`
-- [ ] 4 `internal/vt`. Check: `go test ./internal/vt`
-- [ ] 5 `internal/wire`, server and client over a local pipe with `--lag`. Check: `ghosh --local --lag 200ms -- nvim`
-- [ ] 6 `cmd/lagbench`. Check: numbers for ssh-like passthrough and ghosh on the same program
-- [ ] 7 Native hints: pi extension, nvim plugin, emacs, JS SDK. Check: `leh check -- <program>`
-- [ ] 8 Server hint synthesis for programs without hints: shells, claude, codex, agy
+- [x] 2 `leh` package. Check: `go test ./leh`
+- [x] 3 `internal/predict`. Check: `go test ./internal/predict`
+- [x] 4 `internal/vt`. Check: `go test ./internal/vt`
+- [x] 5 `internal/wire`, server and client over a local pipe with `--lag`. Check: `ghosh --local --lag 200ms -- nvim`
+- [x] 6 `cmd/lagbench`. Check: numbers for ssh-like passthrough and ghosh on the same program
+- [~] 7 Native hints. Done: pi (`sdk/pi`), nvim (`sdk/nvim`). In progress: emacs, JS SDK. Also `leh check`
+- [~] 8 Server hint synthesis for programs without hints: shells, claude, codex, agy
 - [ ] 9 ssh transport: `ghosh host`, install itself on the host, reconnect and resume
 - [ ] 10 Clipboard and URL opening through orangeade
 - [ ] 11 Results and write-up in demo/
