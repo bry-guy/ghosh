@@ -1,0 +1,101 @@
+// Package wire is the framing between ghosh's client and server. It runs over
+// any ordered byte stream.
+package wire
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+)
+
+type Type byte
+
+const (
+	// Client to server.
+	Hello  Type = 'H' // JSON HelloMsg, first
+	Input  Type = 'I' // u64 offset, bytes
+	Resize Type = 'R' // u16 cols, u16 rows
+
+	// Server to client.
+	Welcome Type = 'W' // JSON WelcomeMsg, first
+	Output  Type = 'O' // u64 seq, u64 delivered, bytes
+	Hint    Type = 'L' // u64 seq, u64 delivered, body; "" ends hints
+	Exit    Type = 'X' // u64 seq, u64 delivered, JSON ExitMsg
+
+	// Either way.
+	Ping Type = 'P' // echoed back as Pong
+	Pong Type = 'Q'
+)
+
+const Version = 1
+
+type HelloMsg struct {
+	V          int    `json:"v"`
+	Session    string `json:"session,omitempty"` // resume this one
+	Seq        uint64 `json:"seq,omitempty"`     // next seq wanted
+	Cols, Rows int
+	Cmd        []string `json:"cmd,omitempty"`
+	Env        []string `json:"env,omitempty"`
+}
+
+type WelcomeMsg struct {
+	V       int    `json:"v"`
+	Session string `json:"session"`
+	In      uint64 `json:"in"` // input accepted so far
+	Err     string `json:"err,omitempty"`
+}
+
+type ExitMsg struct {
+	Code int `json:"code"`
+}
+
+const maxFrame = 16 << 20
+
+// Write sends one frame in a single Write call.
+func Write(w io.Writer, t Type, parts ...[]byte) error {
+	n := 0
+	for _, p := range parts {
+		n += len(p)
+	}
+	b := make([]byte, 5, 5+n)
+	b[0] = byte(t)
+	binary.BigEndian.PutUint32(b[1:], uint32(n))
+	for _, p := range parts {
+		b = append(b, p...)
+	}
+	_, err := w.Write(b)
+	return err
+}
+
+func WriteJSON(w io.Writer, t Type, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return Write(w, t, b)
+}
+
+func Read(r io.Reader) (Type, []byte, error) {
+	var h [5]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return 0, nil, err
+	}
+	n := binary.BigEndian.Uint32(h[1:])
+	if n > maxFrame {
+		return 0, nil, errors.New("wire: frame too large")
+	}
+	b := make([]byte, n)
+	_, err := io.ReadFull(r, b)
+	return Type(h[0]), b, err
+}
+
+func U64(v uint64) []byte { return binary.BigEndian.AppendUint64(nil, v) }
+
+// Event splits an Output, Hint or Exit payload.
+func Event(b []byte) (seq, delivered uint64, rest []byte, err error) {
+	if len(b) < 16 {
+		return 0, 0, nil, io.ErrUnexpectedEOF
+	}
+	return binary.BigEndian.Uint64(b), binary.BigEndian.Uint64(b[8:]), b[16:], nil
+}

@@ -1,0 +1,327 @@
+// Package server runs a program in a pty and keeps the session while clients
+// come and go.
+package server
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"sync"
+	"syscall"
+
+	"github.com/creack/pty"
+
+	"github.com/bry-guy/ghosh/internal/vt"
+	"github.com/bry-guy/ghosh/internal/wire"
+	"github.com/bry-guy/ghosh/leh"
+)
+
+const logLimit = 4 << 20
+
+type event struct {
+	typ  wire.Type
+	data []byte // delivered, then the payload
+}
+
+// Session is one program in a pty.
+type Session struct {
+	ID string
+
+	pty *os.File
+	cmd *exec.Cmd
+
+	mu      sync.Mutex
+	changed *sync.Cond
+	screen  *vt.Screen
+
+	// Events the client may still need. log[0] has sequence number first.
+	log      []event
+	first    uint64
+	logBytes int
+	done     bool
+
+	// Input is written to the pty by one goroutine, so that a program that
+	// doesn't read can't block its own output.
+	accepted  uint64 // client bytes taken
+	delivered uint64 // client bytes written to the pty
+	items     []input
+
+	marked bool
+	mark   uint64 // client bytes accepted before the reply to "?"
+
+	client io.Closer
+	split  splitter
+}
+
+type input struct {
+	b    []byte
+	ours bool // not from the client, so not counted
+}
+
+// Start runs argv in a new pty.
+func Start(id string, argv, env []string, cols, rows int) (*Session, error) {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), env...)
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		return nil, err
+	}
+	screen, err := vt.New(cols, rows)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen}
+	s.changed = sync.NewCond(&s.mu)
+	go s.readPty()
+	go s.writePty()
+	return s, nil
+}
+
+// Wait returns when the program has ended.
+func (s *Session) Wait() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for !s.done {
+		s.changed.Wait()
+	}
+}
+
+func (s *Session) add(t wire.Type, payload []byte) {
+	data := binary.BigEndian.AppendUint64(make([]byte, 0, 8+len(payload)), s.delivered)
+	data = append(data, payload...)
+	s.log = append(s.log, event{t, data})
+	s.logBytes += len(data)
+	for s.logBytes > logLimit && len(s.log) > 1 {
+		s.logBytes -= len(s.log[0].data)
+		s.log = s.log[1:]
+		s.first++
+	}
+	s.changed.Broadcast()
+}
+
+func (s *Session) readPty() {
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := s.pty.Read(buf)
+		if n > 0 {
+			s.mu.Lock()
+			s.split.split(buf[:n], func(b []byte) {
+				s.screen.Write(b)
+				s.add(wire.Output, b)
+			}, s.osc)
+			s.mu.Unlock()
+		}
+		if err != nil {
+			break
+		}
+	}
+	code := 0
+	if err := s.cmd.Wait(); err != nil {
+		code = 1
+		var e *exec.ExitError
+		if errors.As(err, &e) {
+			code = e.ExitCode()
+			if ws, ok := e.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+				code = 128 + int(ws.Signal())
+			}
+		}
+	}
+	s.mu.Lock()
+	b, _ := json.Marshal(wire.ExitMsg{Code: code})
+	s.add(wire.Exit, b)
+	s.done = true
+	s.changed.Broadcast()
+	s.mu.Unlock()
+	s.pty.Close()
+}
+
+// osc handles one OSC 7600 from the program. The lock is held.
+func (s *Session) osc(body string) {
+	kind, h, err := leh.Parse(body)
+	if err != nil {
+		return
+	}
+	switch kind {
+	case leh.KindAsk:
+		s.items = append(s.items, input{[]byte(leh.Reply), true})
+		s.marked, s.mark = true, s.accepted
+		s.add(wire.Hint, nil)
+		s.changed.Broadcast()
+	case leh.KindOff:
+		s.add(wire.Hint, nil)
+	case leh.KindHint:
+		if !s.marked {
+			return
+		}
+		if h.HasN {
+			h.N += s.mark
+			if h.N > s.accepted {
+				h.N, h.HasN = 0, false // the count is off; don't trust it
+			}
+		}
+		s.add(wire.Hint, []byte(h.String()))
+	}
+}
+
+func (s *Session) writePty() {
+	for {
+		s.mu.Lock()
+		for len(s.items) == 0 && !s.done {
+			s.changed.Wait()
+		}
+		if s.done {
+			s.mu.Unlock()
+			return
+		}
+		in := s.items[0]
+		s.items = s.items[1:]
+		s.mu.Unlock()
+		if _, err := s.pty.Write(in.b); err != nil {
+			return
+		}
+		if !in.ours {
+			s.mu.Lock()
+			s.delivered += uint64(len(in.b))
+			s.mu.Unlock()
+		}
+	}
+}
+
+func (s *Session) input(off uint64, b []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if off > s.accepted {
+		return errors.New("server: gap in input")
+	}
+	seen := s.accepted - off
+	if seen >= uint64(len(b)) {
+		return nil
+	}
+	b = b[seen:]
+	s.items = append(s.items, input{b, false})
+	s.accepted += uint64(len(b))
+	s.changed.Broadcast()
+	return nil
+}
+
+func (s *Session) resize(cols, rows int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, r := s.screen.Size(); c == cols && r == rows || cols < 1 || rows < 1 {
+		return
+	}
+	_ = s.screen.Resize(cols, rows)
+	_ = pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+}
+
+// Serve talks to one client until it goes away or the program ends. A new
+// client replaces the one before.
+func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
+	defer conn.Close()
+	s.resize(h.Cols, h.Rows)
+
+	s.mu.Lock()
+	if s.client != nil {
+		s.client.Close()
+	}
+	s.client = conn
+	next := h.Seq
+	var snapshot []byte
+	if next < s.first || next > s.first+uint64(len(s.log)) {
+		b, err := s.screen.Snapshot()
+		if err != nil {
+			s.mu.Unlock()
+			return err
+		}
+		snapshot = append([]byte("\x1b[!p\x1b[H\x1b[2J"), b...)
+		next = s.first + uint64(len(s.log))
+	}
+	welcome := wire.WelcomeMsg{V: wire.Version, Session: s.ID, In: s.accepted}
+	delivered := s.delivered
+	s.mu.Unlock()
+
+	var wmu sync.Mutex
+	write := func(t wire.Type, parts ...[]byte) error {
+		wmu.Lock()
+		defer wmu.Unlock()
+		return wire.Write(conn, t, parts...)
+	}
+	if err := wire.WriteJSON(conn, wire.Welcome, welcome); err != nil {
+		return err
+	}
+	if snapshot != nil {
+		if err := write(wire.Output, wire.U64(next-1), wire.U64(delivered), snapshot); err != nil {
+			return err
+		}
+	}
+
+	gone := make(chan struct{})
+	go func() {
+		defer func() {
+			close(gone)
+			s.mu.Lock()
+			s.changed.Broadcast()
+			s.mu.Unlock()
+		}()
+		for {
+			t, b, err := wire.Read(conn)
+			if err != nil {
+				return
+			}
+			switch t {
+			case wire.Input:
+				if len(b) < 8 || s.input(binary.BigEndian.Uint64(b), b[8:]) != nil {
+					return
+				}
+			case wire.Resize:
+				if len(b) == 4 {
+					s.resize(int(binary.BigEndian.Uint16(b)), int(binary.BigEndian.Uint16(b[2:])))
+				}
+			case wire.Ping:
+				if write(wire.Pong, b) != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	for {
+		s.mu.Lock()
+		for next == s.first+uint64(len(s.log)) && !s.done && !isClosed(gone) {
+			s.changed.Wait()
+		}
+		if isClosed(gone) {
+			s.mu.Unlock()
+			return io.ErrClosedPipe
+		}
+		if next < s.first { // the client is too slow for the log
+			s.mu.Unlock()
+			return errors.New("server: client fell behind")
+		}
+		batch := s.log[next-s.first:]
+		batch = batch[:len(batch):len(batch)]
+		s.mu.Unlock()
+		for _, e := range batch {
+			if err := write(e.typ, wire.U64(next), e.data); err != nil {
+				return err
+			}
+			next++
+			if e.typ == wire.Exit {
+				return nil
+			}
+		}
+	}
+}
+
+func isClosed(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
