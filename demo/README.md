@@ -4,6 +4,7 @@
 |---|---|
 | `ghosh --local --lag 200ms nvim` | what it feels like; add `--no-predict` for what ssh feels like |
 | `demo/compare.sh && demo/compare.py` | the tables below: ssh, mosh, ghosh |
+| `demo/real.sh user@address` | the same over a real network |
 | `demo/bench.sh` | ghosh alone, in one process, with a check of the whole screen |
 | `demo/ssh_test.py host` | install, typing, network loss, resume, forwarding, exit codes |
 | `demo/password_test.py` | that a hidden password is never drawn |

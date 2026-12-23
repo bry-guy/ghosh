@@ -35,4 +35,6 @@
 5. Shell suggestions (fish, zsh-autosuggestions): no prediction while one shows.
 6. Emacs: on a themed background the first character of an empty row has the
    terminal's default colors.
-7. A large clipboard image shares the connection with keys.
+7. Inside tmux: tmux drops hints, so ghosh guesses, and the first keys at a new
+   kind of prompt wait for a round trip.
+8. A large clipboard image shares the connection with keys.

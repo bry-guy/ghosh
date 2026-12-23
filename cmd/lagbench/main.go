@@ -136,6 +136,7 @@ func main() {
 	)
 	flag.StringVar(&host.sshd, "sshd", "127.0.0.1:2299", "with -via: sshd to use")
 	flag.StringVar(&host.config, "ssh-config", "", "with -via: ssh config that has the host \"bench\"")
+	flag.BoolVar(&host.real, "real", false, "with -via: the host is another machine")
 	flag.StringVar(&host.ghosh, "ghosh", "bin/ghosh", "with -via: ghosh binary")
 	flag.DurationVar(&link.RTT, "rtt", 200*time.Millisecond, "round trip")
 	flag.DurationVar(&link.Jitter, "jitter", 0, "extra delay, up to this much each way")

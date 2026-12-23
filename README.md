@@ -62,7 +62,9 @@ system named `ghosh`. The others are what it copies to hosts.
 
 Integrations: [Neovim](sdk/nvim), [Emacs](sdk/emacs), [pi](sdk/pi),
 [JavaScript](sdk/js), [Go](leh). For anything else the spec's appendix is the
-whole job. Then check it, which types into the program and compares its hints
-with what it draws:
+whole job. `leh` then types into your program and compares its hints with what it
+draws:
 
-    mise run build && bin/leh -first i nvim
+    mise run build && bin/leh yourprogram
+
+MIT licensed.
