@@ -52,6 +52,15 @@ table("Keys drawn within 16 ms, editing in the middle", instant, "edit", *draw)
 table("Time to draw, typing (p50 / p95 ms)", delay, "type", *draw)
 table("Time to draw, editing in the middle (p50 / p95 ms)", delay, "edit", *draw)
 table("Time to confirm, typing (p50 / p95 ms)", delay, "type", ["ssh", "mosh-off", "ghosh-off"], ["ssh", "mosh", "ghosh"])
+
+# The README's second table: one link, draw beside round trip.
+NAMES = {"nvim": "Neovim", "emacs": "Emacs", "js": "JavaScript example", "claude": "Claude Code", "codex": "Codex"}
+print("\n**Draw and round trip at 150 ms, typing (p50 / p95 ms)**\n")
+print("| Program | Hints | ssh, both | mosh draw | mosh round trip | ghosh draw | ghosh round trip |")
+print("|---|---|---:|---:|---:|---:|---:|")
+for app in apps:
+    cells = [delay(app, "150 ms", v, "type") for v in ("ssh", "mosh", "mosh-off", "ghosh", "ghosh-off")]
+    print(f"| {NAMES.get(app, app)} | {'yes' if app in HINTS else 'no'} | " + " | ".join(cells) + " |")
 print("\nLocal, no network (p50 / p95 ms): " + ", ".join(f"{a} {delay(a, '0 ms', 'local', 'type')}" for a in apps))
 for (app, link, via), rs in runs.items():
     bad, back = sum(not r["ends_right"] for r in rs), sum(r["taken_back"] for r in rs)

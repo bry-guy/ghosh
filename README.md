@@ -31,8 +31,24 @@ Share of typed keys on screen within 16 ms (one frame), over simulated links:
 |  | 150 ms | 0% | 89–91% | 100% |
 |  | 400 ms, 5% loss | 0% | 78–81% | 100% |
 
-The program's real answer still takes the full round trip, as with ssh. Method,
-delays and limits: [demo](demo/README.md).
+What you see and what the program has answered are two different times. **Draw**
+is until the character is on your screen; **round trip** is until the program's
+own output is back, measured with prediction off. On the 150 ms link, median / 95th
+percentile in ms:
+
+| Program | Hints | ssh, both | mosh draw | mosh round trip | ghosh draw | ghosh round trip |
+|---|---|---:|---:|---:|---:|---:|
+| Emacs | yes | 152 / 153 | 0 / 108 | 192 / 240 | 0 / 0 | 152 / 156 |
+| JavaScript example | yes | 152 / 152 | 0 / 117 | 198 / 236 | 0 / 0 | 152 / 154 |
+| Neovim | yes | 152 / 153 | 0 / 108 | 205 / 241 | 0 / 0 | 152 / 154 |
+| pi | yes | 152 / 154 | 0 / 116 | 198 / 240 | 0 / 0 | 153 / 153 |
+| agy | no | 161 / 168 | 0 / 131 | 209 / 273 | 0 / 0 | 163 / 168 |
+| bash | no | 152 / 152 | 0 / 150 | 199 / 238 | 0 / 0 | 152 / 154 |
+| Claude Code | no | 153 / 155 | 0 / 142 | 202 / 244 | 0 / 0 | 153 / 155 |
+| Codex | no | 154 / 156 | 0 / 119 | 203 / 242 | 0 / 1 | 154 / 156 |
+
+With ssh the two are the same. ghosh hides the round trip but can't shorten it: here
+it is within 3 ms of ssh's. Other links, method and limits: [demo](demo/README.md).
 
 ## Compared with ssh
 
