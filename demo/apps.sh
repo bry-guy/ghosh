@@ -4,6 +4,7 @@
 setup() { # keys to press before typing
   case $1 in
     nvim) printf i ;;
+    agy) printf '\r' ;; # trust the scratch folder; does nothing on an empty prompt
     claude) printf '\033[A\r' ;; # "use this API key": yes
   esac
 }
@@ -13,6 +14,7 @@ home=$root/.cache/home
 bin=$root/.cache/apps/node_modules/.bin
 case $1 in
   bash) exec bash --norc ;;
+  agy) exec agy ;; # uses your own login; nothing is submitted
   nvim) XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_STATE_HOME=$home exec nvim --clean -n --cmd "set rtp+=$root/sdk/nvim" ;;
   emacs) HOME=$home exec "$root/.cache/emacs/bin/emacs" -nw -Q -l "$root/sdk/emacs/leh.el" -f leh-mode "$home/scratch.txt" ;;
   js) exec node "$root/sdk/js/example.js" ;;

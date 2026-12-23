@@ -48,7 +48,7 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 - [x] 9 ssh transport, self-install, resume. `demo/ssh_test.py host`
 - [x] 10 Clipboard socket for orangeade. Checked with an echo server, not yet with a Mac clipboard
 - [ ] 11 `cmd/leh check -- prog`: run a program with no lag, type, and compare each hint with the screen
-- [ ] 12 agy: needs Bryan to finish its first-run wizard (it asks about data collection), then add to `demo/apps.sh`
+- [x] 12 agy in `demo/apps.sh` (uses the real login; nothing is submitted)
 - [x] 13 ssh and mosh over the same link: `demo/compare.sh`, `demo/compare.py`
 - [ ] 14 macOS and arm64 builds, so that a Mac can install on a Linux host (`ghosh-linux-amd64` beside the binary)
 - [ ] 15 Client tests: `internal/client` is only covered end to end
@@ -57,6 +57,8 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 
 ## Known gaps
 
+- agy: mosh draws a few percent more keys at once than ghosh does (`demo/compare.py`). Its frames are
+  slow (10 ms); look at how long `internal/synth` takes to make its first hint.
 - Synthesized hints: shells with inline suggestions (fish, zsh-autosuggestions)
   get no prediction while a suggestion shows.
 - pi asks for hints once per session. After an external editor its count is off;

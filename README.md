@@ -34,7 +34,8 @@ the middle of the line. "Hints: no" programs are unmodified.
 **Time to draw**: from the key press until the character is on the user's
 screen. In programs that follow the standard, ghosh draws every key at once.
 mosh has to guess: it waits at the start of a line and whenever it loses track.
-Without hints ghosh guesses too, and the two are closer.
+Without hints ghosh guesses too, and the two are closer; in
+agy mosh was slightly ahead.
 
 **Keys drawn within 16 ms, typing**
 
@@ -49,6 +50,9 @@ Without hints ghosh guesses too, and the two are closer.
 | pi | yes | 50 ms | 0% | 97% | 96% | 100% |
 | pi | yes | 150 ms | 0% | 91% | 90% | 100% |
 | pi | yes | 400 ms, 5% loss | 0% | 78% | 55% | 100% |
+| agy | no | 50 ms | 0% | 96% | 97% | 94% |
+| agy | no | 150 ms | 0% | 90% | 91% | 88% |
+| agy | no | 400 ms, 5% loss | 0% | 80% | 80% | 80% |
 | bash | no | 50 ms | 0% | 96% | 94% | 97% |
 | bash | no | 150 ms | 0% | 91% | 91% | 93% |
 | bash | no | 400 ms, 5% loss | 0% | 80% | 53% | 83% |
@@ -72,6 +76,9 @@ Without hints ghosh guesses too, and the two are closer.
 | pi | yes | 50 ms | 0% | 100% | 100% | 100% |
 | pi | yes | 150 ms | 0% | 100% | 100% | 100% |
 | pi | yes | 400 ms, 5% loss | 0% | 100% | 67% | 100% |
+| agy | no | 50 ms | 0% | 100% | 100% | 100% |
+| agy | no | 150 ms | 0% | 100% | 100% | 100% |
+| agy | no | 400 ms, 5% loss | 0% | 100% | 100% | 100% |
 | bash | no | 50 ms | 0% | 100% | 100% | 100% |
 | bash | no | 150 ms | 0% | 100% | 100% | 100% |
 | bash | no | 400 ms, 5% loss | 0% | 100% | 67% | 100% |
@@ -102,6 +109,9 @@ as long; mosh paces its updates and takes a little longer.
 | pi | yes | 50 ms | 52 / 52 | 61 / 79 | 52 / 53 |
 | pi | yes | 150 ms | 152 / 153 | 193 / 245 | 153 / 154 |
 | pi | yes | 400 ms, 5% loss | 474 / 1061 | 650 / 799 | 477 / 873 |
+| agy | no | 50 ms | 62 / 68 | 71 / 88 | 62 / 69 |
+| agy | no | 150 ms | 160 / 168 | 200 / 245 | 163 / 168 |
+| agy | no | 400 ms, 5% loss | 474 / 848 | 662 / 853 | 510 / 997 |
 | bash | no | 50 ms | 51 / 51 | 61 / 78 | 51 / 52 |
 | bash | no | 150 ms | 152 / 152 | 191 / 233 | 152 / 153 |
 | bash | no | 400 ms, 5% loss | 488 / 857 | 652 / 874 | 468 / 860 |
