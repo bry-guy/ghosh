@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds ghosh for every system into dist/. Hosts get the build for theirs
+# Builds ghosh, and lagbench for demo/real.sh, for every system into dist/. Hosts get the build for theirs
 # from beside the ghosh that connects, so keep the files together.
 # Usage: scripts/release.sh [os-arch...]
 set -eu
@@ -15,7 +15,9 @@ for t in "$@"; do
   esac
   lib=$root/.cache/libghostty-$t
   scripts/libghostty.sh "$lib" "${zig%% *}"
-  GOOS=$os GOARCH=$arch CGO_ENABLED=1 GHOSH_LIBGHOSTTY=$lib CC="zig cc -target $zig" CXX="zig c++ -target $zig" \
-    PKG_CONFIG="$root/scripts/pkg-config" go build -trimpath -tags netgo,osusergo -ldflags "-s -w $ld" -o "dist/ghosh-$t" ./cmd/ghosh
+  for p in ghosh lagbench; do
+    GOOS=$os GOARCH=$arch CGO_ENABLED=1 GHOSH_LIBGHOSTTY=$lib CC="zig cc -target $zig" CXX="zig c++ -target $zig" \
+      PKG_CONFIG="$root/scripts/pkg-config" go build -trimpath -tags netgo,osusergo -ldflags "-s -w $ld" -o "dist/$p-$t" "./cmd/$p"
+  done
 done
 ls -l dist

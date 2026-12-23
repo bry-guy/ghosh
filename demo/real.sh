@@ -1,22 +1,49 @@
 #!/bin/sh
-# The comparison over a real network, with bash and Neovim on a Linux host that
-# you can ssh to. mosh needs UDP 60000-61000 open, and is left out if it isn't
-# there. Usage: demo/real.sh user@address [identity file]
+# The comparison over a real network, with bash and (if the host has it) Neovim.
+# Needs only ssh to a Linux host. Installs nothing there and removes what it
+# copied. mosh is included if the host has it and UDP 60000-61000 is open.
+# Usage: [PORT=22] demo/real.sh user@host [identity file]
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-out=$root/demo/out; mkdir -p "$out"; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-addr=${1#*@}
-printf 'Host bench\n HostName %s\n User %s\n StrictHostKeyChecking accept-new\n LogLevel ERROR\n' "$addr" "${1%@*}" > "$d/cfg"
+os=$(uname -s | tr A-Z a-z); case $(uname -m) in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+bench=$root/dist/lagbench-$os-$arch ghosh=$root/dist/ghosh-$os-$arch
+[ -x "$bench" ] && [ -x "$ghosh" ] || { echo "run scripts/release.sh first" >&2; exit 1; }
+addr=${1#*@} port=${PORT:-22} d=$(mktemp -d)
+cat > "$d/cfg" <<X
+Host bench
+ HostName $addr
+ User ${1%@*}
+ Port $port
+ HostKeyAlias bench
+ UserKnownHostsFile $d/known
+ StrictHostKeyChecking accept-new
+ LogLevel ERROR
+X
 [ $# -lt 2 ] || printf ' IdentityFile %s\n IdentitiesOnly yes\n' "$2" >> "$d/cfg"
+host() { ssh -F "$d/cfg" bench "$@"; }
 export TERM=xterm-256color
-tar -C "$root/sdk" -cf - nvim | ssh -F "$d/cfg" bench 'mkdir -p /tmp/ghosh-bench && tar -C /tmp/ghosh-bench -xf -'
-tools="ssh ghosh-off ghosh"
-! ssh -F "$d/cfg" bench 'command -v mosh-server' > /dev/null || tools="ssh mosh-off ghosh-off mosh ghosh"
+# LogLevel INFO shows a login link, if the host sends one.
+had=$(ssh -F "$d/cfg" -o LogLevel=INFO bench 'for f in .cache/ghosh .local/state/ghosh; do [ ! -e "$HOME/$f" ] || echo "$f"; done')
+clean() {
+  rm='rm -rf /tmp/ghosh-bench'
+  for f in .cache/ghosh .local/state/ghosh; do case $had in *$f*) ;; *) rm="$rm \"\$HOME/$f\"" ;; esac; done
+  host "$rm" || true
+  rm -rf "$d"
+}
+trap clean EXIT; trap 'exit 1' INT TERM
+tar -C "$root/sdk" -cf - nvim | host 'mkdir -p /tmp/ghosh-bench && tar -C /tmp/ghosh-bench -xf - 2>/dev/null'
+tools="ssh ghosh-off ghosh" with=
+if host 'command -v mosh-server' > /dev/null; then
+  tools="ssh mosh-off ghosh-off mosh ghosh"
+  command -v mosh-client > /dev/null || with="mise x conda:mosh@1.4.0 --"
+fi
+"$ghosh" -F "$d/cfg" bench true < /dev/null # installs, so that no run waits for it
 for app in "bash --norc" "nvim --clean -n --cmd 'set rtp+=/tmp/ghosh-bench/nvim'"; do
-  ssh -F "$d/cfg" bench "command -v ${app%% *}" > /dev/null || { echo "no ${app%% *} on the host" >&2; continue; }
+  host "command -v ${app%% *}" > /dev/null || { echo "(no ${app%% *} on the host)"; continue; }
   setup=; [ "${app%% *}" = bash ] || setup=i
   for _ in 1 2 3; do for tool in $tools; do
-    timeout 150 mise x conda:mosh@1.4.0 -- "$root/bin/lagbench" -real -edit -rtt 0 -app "${app%% *}" -via "$tool" -setup "$setup" \
-      -sshd "$addr:22" -ssh-config "$d/cfg" -ghosh "$root/bin/ghosh" ${JSON:+-json} -- "exec $app" || echo "failed: $tool" >&2
+    printf '%-10s' "$tool"
+    $with "$bench" -real -edit -rtt 0 -app "${app%% *}" -via "$tool" -setup "$setup" -sshd "$addr:$port" \
+      -ssh-config "$d/cfg" -ghosh "$ghosh" ${JSON:+-json} -- "exec $app" || echo "failed"
   done; done
 done
