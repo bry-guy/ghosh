@@ -25,39 +25,101 @@ OSC 7600. The terminal then shows typing at once and never has to guess.
   server watches the program from beside it and makes the hints. The first few
   keys at a new prompt then still wait for the network.
 
-## Measured
+## Measured against ssh and mosh
 
-Typing 35 characters, key press to bytes at the user's terminal. The link is
-simulated in-process (TCP-like, with stalls for lost packets). "Off" is what
-plain ssh shows. Pi and Neovim send hints; the others are unmodified.
-"Taken back" counts times shown text disappeared again.
+Real `ssh`, `mosh` 1.4.0 and `ghosh`, each in a real terminal, over the same
+simulated link. Each case is three runs of 35 typed characters, then 7 edits in
+the middle of the line. "Hints: no" programs are unmodified.
 
-| App | Link | Off: p50 / p95 | On: p50 / p95 | Within 16 ms | Taken back | Screen right at end |
-|---|---|---:|---:|---:|---:|---|
-| bash | 50 ms | 51 / 51 ms | 0 / 0 ms | 97% | 0 | yes |
-| bash | 150 ms | 152 / 152 ms | 0 / 80 ms | 94% | 0 | yes |
-| bash | 300 ms | 301 / 302 ms | 0 / 201 ms | 91% | 0 | yes |
-| bash | 400 ms, 5% loss | 472 / 859 ms | 0 / 341 ms | 89% | 0 | yes |
-| nvim | 50 ms | 59 / 60 ms | 0 / 0 ms | 100% | 0 | yes |
-| nvim | 150 ms | 160 / 161 ms | 0 / 0 ms | 100% | 0 | yes |
-| nvim | 300 ms | 310 / 311 ms | 0 / 0 ms | 100% | 0 | yes |
-| nvim | 400 ms, 5% loss | 564 / 1104 ms | 0 / 346 ms | 89% | 0 | yes |
-| pi | 50 ms | 60 / 61 ms | 0 / 0 ms | 100% | 0 | yes |
-| pi | 150 ms | 161 / 162 ms | 0 / 0 ms | 100% | 0 | yes |
-| pi | 300 ms | 310 / 311 ms | 0 / 0 ms | 100% | 0 | yes |
-| pi | 400 ms, 5% loss | 596 / 1218 ms | 0 / 0 ms | 100% | 0 | yes |
-| claude | 50 ms | 52 / 53 ms | 0 / 52 ms | 91% | 0 | yes |
-| claude | 150 ms | 153 / 153 ms | 0 / 21 ms | 94% | 1 | yes |
-| claude | 300 ms | 303 / 304 ms | 0 / 44 ms | 94% | 1 | yes |
-| claude | 400 ms, 5% loss | 668 / 1141 ms | 0 / 654 ms | 77% | 1 | yes |
-| codex | 50 ms | 53 / 54 ms | 0 / 0 ms | 97% | 1 | yes |
-| codex | 150 ms | 153 / 154 ms | 0 / 46 ms | 94% | 0 | yes |
-| codex | 300 ms | 304 / 304 ms | 0 / 227 ms | 91% | 0 | yes |
-| codex | 400 ms, 5% loss | 780 / 860 ms | 0 / 385 ms | 86% | 0 | yes |
+**Time to draw**: from the key press until the character is on the user's
+screen. In programs that follow the standard, ghosh draws every key at once.
+mosh has to guess: it waits at the start of a line and whenever it loses track.
+Without hints ghosh guesses too, and the two are closer.
 
-Not included: the terminal's own drawing time, real networks, and a comparison
-with mosh. Run it again with `demo/bench.sh`; check the ssh transport with
-`demo/ssh_test.py`.
+**Keys drawn within 16 ms, typing**
+
+| Program | Hints | Link | ssh | mosh | mosh, always | ghosh |
+|---|---|---|---:|---:|---:|---:|
+| js | yes | 50 ms | 0% | 64% | 52% | 100% |
+| js | yes | 150 ms | 0% | 92% | 92% | 100% |
+| js | yes | 400 ms, 5% loss | 0% | 79% | 80% | 100% |
+| nvim | yes | 50 ms | 0% | 96% | 95% | 100% |
+| nvim | yes | 150 ms | 0% | 92% | 92% | 100% |
+| nvim | yes | 400 ms, 5% loss | 0% | 77% | 73% | 100% |
+| pi | yes | 50 ms | 0% | 97% | 96% | 100% |
+| pi | yes | 150 ms | 0% | 91% | 90% | 100% |
+| pi | yes | 400 ms, 5% loss | 0% | 78% | 55% | 100% |
+| bash | no | 50 ms | 0% | 96% | 94% | 97% |
+| bash | no | 150 ms | 0% | 91% | 91% | 93% |
+| bash | no | 400 ms, 5% loss | 0% | 80% | 53% | 83% |
+| claude | no | 50 ms | 0% | 96% | 97% | 97% |
+| claude | no | 150 ms | 0% | 91% | 93% | 93% |
+| claude | no | 400 ms, 5% loss | 0% | 51% | 53% | 84% |
+| codex | no | 50 ms | 0% | 90% | 93% | 97% |
+| codex | no | 150 ms | 0% | 91% | 92% | 93% |
+| codex | no | 400 ms, 5% loss | 0% | 75% | 79% | 85% |
+
+**Keys drawn within 16 ms, editing in the middle**
+
+| Program | Hints | Link | ssh | mosh | mosh, always | ghosh |
+|---|---|---|---:|---:|---:|---:|
+| js | yes | 50 ms | 0% | 5% | 19% | 100% |
+| js | yes | 150 ms | 0% | 100% | 100% | 100% |
+| js | yes | 400 ms, 5% loss | 0% | 100% | 100% | 100% |
+| nvim | yes | 50 ms | 0% | 100% | 100% | 100% |
+| nvim | yes | 150 ms | 0% | 100% | 100% | 100% |
+| nvim | yes | 400 ms, 5% loss | 0% | 100% | 100% | 100% |
+| pi | yes | 50 ms | 0% | 100% | 100% | 100% |
+| pi | yes | 150 ms | 0% | 100% | 100% | 100% |
+| pi | yes | 400 ms, 5% loss | 0% | 100% | 67% | 100% |
+| bash | no | 50 ms | 0% | 100% | 100% | 100% |
+| bash | no | 150 ms | 0% | 100% | 100% | 100% |
+| bash | no | 400 ms, 5% loss | 0% | 100% | 67% | 100% |
+| claude | no | 50 ms | 0% | 100% | 100% | 100% |
+| claude | no | 150 ms | 0% | 100% | 100% | 100% |
+| claude | no | 400 ms, 5% loss | 0% | 67% | 67% | 100% |
+| codex | no | 50 ms | 0% | 100% | 100% | 100% |
+| codex | no | 150 ms | 0% | 0% | 0% | 100% |
+| codex | no | 400 ms, 5% loss | 0% | 100% | 100% | 100% |
+
+mosh does well at edits in most programs. The exceptions here were Codex at
+150 ms and the JavaScript example at 50 ms.
+
+**Time to confirm**: until the program's own output is back, measured with
+prediction off. Nothing can beat the round trip. ghosh runs over ssh and takes
+as long; mosh paces its updates and takes a little longer.
+
+**Time to confirm, typing (p50 / p95 ms)**
+
+| Program | Hints | Link | ssh | mosh | ghosh |
+|---|---|---|---:|---:|---:|
+| js | yes | 50 ms | 51 / 52 | 61 / 75 | 51 / 52 |
+| js | yes | 150 ms | 152 / 153 | 201 / 238 | 152 / 153 |
+| js | yes | 400 ms, 5% loss | 469 / 1001 | 646 / 883 | 473 / 848 |
+| nvim | yes | 50 ms | 51 / 52 | 61 / 80 | 52 / 52 |
+| nvim | yes | 150 ms | 152 / 153 | 196 / 234 | 152 / 153 |
+| nvim | yes | 400 ms, 5% loss | 478 / 848 | 651 / 846 | 467 / 858 |
+| pi | yes | 50 ms | 52 / 52 | 61 / 79 | 52 / 53 |
+| pi | yes | 150 ms | 152 / 153 | 193 / 245 | 153 / 154 |
+| pi | yes | 400 ms, 5% loss | 474 / 1061 | 650 / 799 | 477 / 873 |
+| bash | no | 50 ms | 51 / 51 | 61 / 78 | 51 / 52 |
+| bash | no | 150 ms | 152 / 152 | 191 / 233 | 152 / 153 |
+| bash | no | 400 ms, 5% loss | 488 / 857 | 652 / 874 | 468 / 860 |
+| claude | no | 50 ms | 52 / 53 | 62 / 80 | 53 / 55 |
+| claude | no | 150 ms | 153 / 154 | 209 / 245 | 153 / 154 |
+| claude | no | 400 ms, 5% loss | 458 / 843 | 665 / 955 | 492 / 940 |
+| codex | no | 50 ms | 54 / 54 | 63 / 80 | 54 / 55 |
+| codex | no | 150 ms | 154 / 155 | 199 / 252 | 154 / 155 |
+| codex | no | 400 ms, 5% loss | 624 / 1071 | 655 / 775 | 639 / 1107 |
+
+Limits: the link is a relay on one machine, not a real network. For ssh and
+ghosh (TCP) a lost packet is a stall; for mosh (UDP) it is really dropped. The
+terminal's own drawing time is left out; it is the same for all three. Programs
+ran side by side, and with three runs a few percent is noise.
+
+`demo/compare.sh && demo/compare.py` runs it again and also prints delays in
+milliseconds. `demo/bench.sh` tests ghosh alone, in one process.
+`demo/ssh_test.py host` checks the ssh transport.
 
 ## Build
 

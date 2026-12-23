@@ -49,7 +49,7 @@ Status: `[ ]` open, `[~]` in progress, `[x]` done. Each has a check to run.
 - [x] 10 Clipboard socket for orangeade. Checked with an echo server, not yet with a Mac clipboard
 - [ ] 11 `cmd/leh check -- prog`: run a program with no lag, type, and compare each hint with the screen
 - [ ] 12 agy: needs Bryan to finish its first-run wizard (it asks about data collection), then add to `demo/apps.sh`
-- [ ] 13 mosh in the benchmark (`conda:mosh`; needs a UDP relay with lag)
+- [x] 13 ssh and mosh over the same link: `demo/compare.sh`, `demo/compare.py`
 - [ ] 14 macOS and arm64 builds, so that a Mac can install on a Linux host (`ghosh-linux-amd64` beside the binary)
 - [ ] 15 Client tests: `internal/client` is only covered end to end
 - [ ] 16 Wrapping: typing stops being predicted for a round trip at the end of a row

@@ -63,6 +63,7 @@ type Session struct {
 	// that a frame and its hint reach the client together.
 	hinted bool
 	hold   time.Time
+	fresh  bool // the last read had a hint, so what follows it ends its frame
 
 	// synth makes hints while the program in the foreground sends none.
 	synth  *synth.Synth
@@ -130,10 +131,11 @@ func (s *Session) readPty() {
 		n, err := s.pty.Read(buf)
 		if n > 0 {
 			s.mu.Lock()
+			s.fresh = false
 			s.split.split(buf[:n], func(b []byte) {
 				s.screen.Write(b)
 				s.add(wire.Output, b)
-				if s.hinted && s.hold.IsZero() {
+				if s.hinted && !s.fresh && s.hold.IsZero() {
 					s.hold = time.Now().Add(holdTime)
 					time.AfterFunc(holdTime, s.wake)
 				}
@@ -246,6 +248,7 @@ func (s *Session) osc(body string) {
 	}
 	s.hold = time.Time{}
 	s.hinted = kind == leh.KindHint
+	s.fresh = s.hinted
 	switch kind {
 	case leh.KindAsk:
 		s.items = append(s.items, input{[]byte(leh.Reply), true})

@@ -121,7 +121,7 @@ func main() {
 		link    lag.Link
 		app     = flag.String("app", "", "name for the results")
 		plain   = flag.Bool("no-predict", false, "what plain ssh would show")
-		text    = flag.String("text", "the quick brown fox jumps over the lazy dog", "what to type")
+		text    = flag.String("text", "Zany foxes quickly jump over the lazy dog", "what to type; it should start with something that is not on screen yet")
 		edit    = flag.Bool("edit", false, "then also edit in the middle of the line")
 		setup   = flag.String("setup", "", `keys to send first, e.g. "i"`)
 		gap     = flag.Duration("gap", 90*time.Millisecond, "average time between keys")
@@ -196,9 +196,12 @@ func main() {
 	sent, shown := make([]time.Time, n+1), make([]time.Time, n+1)
 	best, takenBack := 0, 0
 	u.mu.Lock()
+	if strings.Contains(u.screen.Text(), steps[1].line) {
+		fmt.Fprintf(os.Stderr, "lagbench: %s: %q is on screen before it is typed\n", *app, steps[1].line)
+	}
 	u.watch = func(screen string, at time.Time) {
 		now := 0
-		for k := n; k > 0; k-- {
+		for k := count(sent); k > 0; k-- {
 			if strings.Contains(screen, strings.TrimRight(steps[k].line, " ")) {
 				now = k
 				break
@@ -206,6 +209,9 @@ func main() {
 		}
 		if now < best {
 			takenBack++
+			if *dump {
+				fmt.Fprintf(os.Stderr, "taken back at %d of %d sent: %q, then %q\n", best, count(sent), steps[best].line, steps[now].line)
+			}
 		}
 		for k := 1; k <= now; k++ {
 			if shown[k].IsZero() && !sent[k].IsZero() {
@@ -272,6 +278,15 @@ func main() {
 	}
 	fmt.Printf("%-10s predict=%-5v rtt=%.0fms loss=%.0f%%  p50 %.0f  p95 %.0f  max %.0f ms  instant %.0f%%  shown %d/%d  taken back %d  ends right %v\n",
 		r.App, r.Predict, r.RTT, r.Loss*100, r.P50, r.P95, r.Max, r.Instant*100, r.Shown, r.Keys, r.TakenBack, r.EndsRight)
+}
+
+func count(ts []time.Time) (n int) {
+	for _, t := range ts {
+		if !t.IsZero() {
+			n++
+		}
+	}
+	return n
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
