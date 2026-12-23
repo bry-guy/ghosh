@@ -263,23 +263,31 @@ func (e *Engine) Match(ok func(Field) bool) (Field, bool) {
 func (e *Engine) Handled() uint64 { return e.start }
 
 // Pending reports whether there is input after the base field, and whether
-// what comes first is a key whose effect isn't known.
+// what comes first is a key whose effect isn't known. Query replies and the
+// like don't count.
 func (e *Engine) Pending() (any, stopped bool) {
-	if len(e.buf) == 0 {
-		return false, false
+	for b := e.buf; len(b) > 0; {
+		k := next(b)
+		if k.act != actNone {
+			return true, k.act == actStop
+		}
+		b = b[k.len:]
 	}
-	a := next(e.buf).act
-	return true, a == actStop
+	return false, false
 }
 
 // EndsStopped reports whether the last input is a key whose effect isn't
 // known, such as Enter.
 func (e *Engine) EndsStopped() bool {
-	last := key{act: actNone}
-	for b := e.buf; len(b) > 0; b = b[last.len:] {
-		last = next(b)
+	last := actNone
+	for b := e.buf; len(b) > 0; {
+		k := next(b)
+		if k.act != actNone {
+			last = k.act
+		}
+		b = b[k.len:]
 	}
-	return last.act == actStop
+	return last == actStop
 }
 
 // Forget drops all input so far and the field.

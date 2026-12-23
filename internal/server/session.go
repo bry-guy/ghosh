@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -63,11 +64,13 @@ type Session struct {
 	// that a frame and its hint reach the client together.
 	hinted bool
 	hold   time.Time
+	waited bool // hold was made longer for a frame that looks half drawn
 	fresh  bool // the last read had a hint, so what follows it ends its frame
 
 	// synth makes hints while the program in the foreground sends none.
-	synth  *synth.Synth
-	native int // process group that sends its own hints; 0 for none
+	synth     *synth.Synth
+	lastInput time.Time
+	native    int // process group that sends its own hints; 0 for none
 
 	marked bool
 	mark   uint64 // client bytes accepted before the reply to "?"
@@ -96,7 +99,8 @@ func Start(id string, argv, env []string, cols, rows int) (*Session, error) {
 		f.Close()
 		return nil, err
 	}
-	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen, synth: synth.New(screen)}
+	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen}
+	s.synth = synth.New(screen, synth.OpenPrompts(promptsFile()), s.program)
 	s.changed = sync.NewCond(&s.mu)
 	go s.readPty()
 	go s.writePty()
@@ -168,29 +172,42 @@ func (s *Session) readPty() {
 }
 
 // look asks synth about the screen. The lock is held.
-func (s *Session) look() {
+func (s *Session) look() (v synth.Verdict) {
 	if s.secret() { // even if the program sends hints: it may have left one behind
 		s.synth.Forget()
 		s.unhint()
-		return
+		return synth.None
 	}
 	if s.screen.Held() || s.isNative() {
-		return
+		return synth.None
 	}
-	switch h, v := s.synth.Look(time.Now()); v {
+	h, v := s.synth.Look(time.Now())
+	switch v {
 	case synth.Hint:
 		s.hold, s.hinted = time.Time{}, true
 		s.add(wire.Hint, []byte(h.String()))
 	case synth.Wrong:
 		s.unhint()
 	case synth.Wait:
-		time.AfterFunc(synth.GiveUp, func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if !s.done {
-				s.look()
-			}
-		})
+		if s.hinted && !s.waited { // the rest of the frame is likely on its way
+			s.waited, s.hold = true, time.Now().Add(waitTime)
+			time.AfterFunc(waitTime, s.wake)
+		}
+		time.AfterFunc(synth.GiveUp, s.lookAgain)
+		return v
+	}
+	s.waited = false
+	return v
+}
+
+func (s *Session) lookAgain() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.done && time.Since(s.lastInput) >= synth.GiveUp {
+		if s.look() == synth.Wrong {
+			s.look() // for a prompt
+		}
+		s.changed.Broadcast()
 	}
 }
 
@@ -215,6 +232,23 @@ func (s *Session) isNative() bool {
 	return true
 }
 
+// program is the name of the program in the foreground.
+func (s *Session) program() string {
+	g, err := unix.IoctlGetInt(int(s.pty.Fd()), unix.TIOCGPGRP)
+	if err != nil {
+		return ""
+	}
+	return processName(g)
+}
+
+func promptsFile() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".local", "state", "ghosh", "prompts")
+}
+
 // secret reports whether the program reads a line without showing it.
 func (s *Session) secret() bool {
 	t, err := getTermios(int(s.pty.Fd()))
@@ -224,6 +258,7 @@ func (s *Session) secret() bool {
 const (
 	settleTime = time.Second
 	holdTime   = 8 * time.Millisecond
+	waitTime   = 40 * time.Millisecond
 )
 
 func (s *Session) wake() {
@@ -287,6 +322,10 @@ func (s *Session) writePty() {
 		s.items = s.items[1:]
 		if !in.ours {
 			s.synth.Input(in.b) // before the program can answer
+			s.lastInput = time.Now()
+			if s.synth.Stopped() { // the program may not answer at all
+				time.AfterFunc(synth.GiveUp+10*time.Millisecond, s.lookAgain)
+			}
 		}
 		s.mu.Unlock()
 		if _, err := s.pty.Write(in.b); err != nil {

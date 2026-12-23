@@ -1,6 +1,9 @@
 package synth
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +16,7 @@ func TestSynth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer screen.Close()
-	s := New(screen)
+	s := New(screen, OpenPrompts(""), func() string { return "repl" })
 	now := time.Now()
 	step := func(in, out string, want Verdict, n uint64, b, a int) {
 		t.Helper()
@@ -41,4 +44,85 @@ func TestSynth(t *testing.T) {
 	step("j", "\x1b[3;1Hmenu", Wait, 0, 0, 0)
 	now = now.Add(time.Second)
 	step("", "", Wrong, 0, 0, 0)
+}
+
+func TestKnownPrompts(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "state", "prompts")
+	first := func(program, out string) Verdict {
+		screen, err := vt.New(40, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer screen.Close()
+		s := New(screen, OpenPrompts(file), func() string { return program })
+		screen.Write([]byte(out))
+		_, v := s.Look(time.Now())
+		s.Input([]byte("a"))
+		screen.Write([]byte("a"))
+		s.Look(time.Now())
+		return v
+	}
+	for _, c := range []struct {
+		program, out string
+		want         Verdict
+	}{
+		{"zsh", "~/dev ❯ ", Hint},
+		{"bash", "Password: ", None},
+		{"vim", "$ ", None},
+		{"codex", "› \x1b[2mAsk anything\x1b[m\x1b[3G", Hint},
+		{"codex", "› Yes, go on\x1b[3G", None},
+		{"claude", "❯\u00a0\x1b[7m \x1b[m\x1b[3G", Hint},
+		{"repl", ">>> ", None},
+		{"repl", ">>> ", Hint}, // learned
+		{"other", ">>> ", None},
+	} {
+		if got := first(c.program, c.out); got != c.want {
+			t.Errorf("%s %q: %v, want %v", c.program, c.out, got, c.want)
+		}
+	}
+	if b, _ := os.ReadFile(file); strings.Contains(string(b), ">") {
+		t.Errorf("the file has the prompt's text: %q", b)
+	}
+}
+
+func TestIgnoredEnter(t *testing.T) {
+	screen, err := vt.New(40, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Close()
+	s := New(screen, OpenPrompts(""), func() string { return "agy" })
+	screen.Write([]byte("> "))
+	s.Look(time.Now())
+	s.Input([]byte("\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[?62c\r"))
+	if !s.Stopped() {
+		t.Error("not stopped after Enter")
+	}
+	s.Look(time.Now())
+	n := uint64(len("\x1b]11;rgb:0000/0000/0000\x1b\\\x1b[?62c\r"))
+	if h, v := s.Look(time.Now()); v != Hint || h.N != n {
+		t.Errorf("after an ignored Enter: %v %+v, want n=%d", v, h, n)
+	}
+	s.Input([]byte("a"))
+	screen.Write([]byte("\x1b[2K\rbanner\r\n> a"))
+	if _, v := s.Look(time.Now()); v != Wait {
+		t.Errorf("moved: %v", v)
+	}
+}
+
+// Typed text and a Left that arrive together.
+func TestBurstWithLeft(t *testing.T) {
+	screen, err := vt.New(40, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Close()
+	s := New(screen, OpenPrompts(""), func() string { return "bash" })
+	screen.Write([]byte("$ "))
+	s.Look(time.Now())
+	s.Input([]byte("dog\x1b[D"))
+	screen.Write([]byte("dog\b"))
+	if h, v := s.Look(time.Now()); v != Hint || h.N != 6 || h.Before != 2 || h.After != 1 {
+		t.Errorf("%v %+v", v, h)
+	}
 }

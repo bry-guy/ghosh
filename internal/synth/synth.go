@@ -31,17 +31,12 @@ type Synth struct {
 	trusted bool // and the program has echoed into it
 	badFrom time.Time
 
-	// What stood left of the caret on rows where typing was echoed. An empty
-	// field after the same text is taken to be the same prompt.
-	prompts map[string]bool
+	prompts *Prompts
+	program func() string // name of the program in the foreground
 }
 
-func New(screen *vt.Screen) *Synth {
-	return &Synth{
-		screen:  screen,
-		engine:  predict.Engine{Width: vt.RuneWidth},
-		prompts: map[string]bool{},
-	}
+func New(screen *vt.Screen, prompts *Prompts, program func() string) *Synth {
+	return &Synth{screen: screen, engine: predict.Engine{Width: vt.RuneWidth}, prompts: prompts, program: program}
 }
 
 // Input records bytes just given to the program.
@@ -51,6 +46,10 @@ func (s *Synth) Input(b []byte) {
 	}
 	s.engine.Input(b)
 }
+
+// Stopped reports whether the input ends in a key that may not have a visible
+// effect, such as Enter in an empty field.
+func (s *Synth) Stopped() bool { return s.engine.EndsStopped() }
 
 // anchor starts an empty model at the cursor.
 func (s *Synth) anchor() {
@@ -83,17 +82,24 @@ func (s *Synth) Look(now time.Time) (leh.Hint, Verdict) {
 		return s.atPrompt()
 	}
 	any, stopped := s.engine.Pending()
-	f, ok := s.engine.Match(s.shows)
+	// "dog" and then Left leaves the cursor where "do" does. Only the text
+	// after it tells them apart, so look for a match with none first.
+	f, ok := s.engine.Match(func(f predict.Field) bool {
+		return s.shows(f) && s.blank(s.x+cells(f.Left)+cells(f.Right), false) > 0
+	})
+	if !ok {
+		f, ok = s.engine.Match(s.shows)
+	}
 	if ok {
 		s.badFrom = time.Time{}
 		if text := len(f.Left) + len(f.Right); text > 0 && !s.trusted {
 			s.trusted = true
-			s.prompts[s.prompt()] = true
+			s.prompts.learn(s.program(), s.prompt())
 		}
 		// Past here is a key we can't model: the text may change in any way.
 		if _, stopped = s.engine.Pending(); stopped {
 			s.drop()
-			return leh.Hint{}, Wrong
+			return leh.Hint{}, Wrong // until the next look
 		}
 		if !s.trusted {
 			return leh.Hint{}, None
@@ -118,6 +124,9 @@ func (s *Synth) Look(now time.Time) (leh.Hint, Verdict) {
 		return leh.Hint{}, Wait
 	}
 	s.drop()
+	if h, v := s.atPrompt(); v == Hint { // it has moved
+		return h, v
+	}
 	return leh.Hint{}, Wrong
 }
 
@@ -156,7 +165,7 @@ func cells(gs []predict.Glyph) int {
 func (s *Synth) hint(f predict.Field) (leh.Hint, Verdict) {
 	b, a := cells(f.Left), cells(f.Right)
 	h := leh.Hint{N: s.engine.Handled(), HasN: true, Before: b, After: a, Ops: ops, Caret: s.caret()}
-	h.Room = a + s.blank(s.x+b+a) - margin
+	h.Room = a + s.blank(s.x+b+a, b+a == 0) - margin
 	if h.Room <= a {
 		return leh.Hint{}, Wrong
 	}
@@ -173,22 +182,25 @@ func (s *Synth) caret() leh.Caret {
 	return leh.CaretTerminal
 }
 
-func hasReverse(style string) bool {
+func hasReverse(style string) bool { return hasAttr(style, "7") }
+
+func hasAttr(style, attr string) bool {
 	first, _, _ := strings.Cut(style, "8;") // attributes come before colors
 	for p := range strings.SplitSeq(first, ";") {
-		if p == "7" {
+		if p == attr {
 			return true
 		}
 	}
 	return false
 }
 
-// blank counts empty cells on the model's row from x on.
-func (s *Synth) blank(x int) int {
+// blank counts empty cells on the model's row from x on. In an empty field a
+// faint text is a placeholder, which goes away with the first key.
+func (s *Synth) blank(x int, empty bool) int {
 	cols, _ := s.screen.Size()
 	n := 0
 	for _, c := range s.screen.Row(s.y, x, cols-x) {
-		if strings.TrimSpace(c.Text) != "" {
+		if strings.TrimSpace(c.Text) != "" && !(empty && (n == 0 && hasReverse(c.Style) || hasAttr(c.Style, "2"))) {
 			break
 		}
 		n++
@@ -215,8 +227,7 @@ func (s *Synth) known() bool {
 	defer func() { s.x, s.y = x, y }()
 	s.x, s.y = s.screen.Cursor()
 	cols, _ := s.screen.Size()
-	p := s.prompt()
-	return strings.TrimSpace(p) != "" && s.prompts[p] && s.blank(s.x) >= cols/4
+	return s.blank(s.x, true) >= cols/4 && s.prompts.known(s.program(), s.prompt())
 }
 
 // atPrompt gives a hint for an empty field after a known prompt.
