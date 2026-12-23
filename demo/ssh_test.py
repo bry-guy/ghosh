@@ -88,13 +88,13 @@ def sessions(): return subprocess.run([ghosh, "--list", *where], capture_output=
 def running(what): return subprocess.run(["ssh", *where, f"pgrep -fx '{what}'"], capture_output=True).returncode == 0
 
 t.send("echo before''close\r"); t.until(b"beforeclose\r\n")
-with open(work + "/.ghosh", "w") as f: f.write("on-close keep\n")
+with open(work + "/.ghosh", "w") as f: f.write(f"Host other\n  OnWindowClose end\nHost {where[-1]}\n  OnWindowClose keep\n")
 os.close(t.fd); os.waitpid(t.pid, 0)  # it read the setting when it started, so this one ends
 assert not sessions(); ok("closing the window ends the session")
 
 t = Term(*where, "bash", "--norc"); t.until(b"$ ")
 t.send("echo before''close\r"); t.until(b"beforeclose\r\n"); close(t); time.sleep(0.3)
-a = Term("--resume", *where); a.until(b"beforeclose"); ok("on-close keep: reattached with the screen")
+a = Term("--resume", *where); a.until(b"beforeclose"); ok("OnWindowClose keep: reattached with the screen")
 os.remove(work + "/.ghosh")
 
 t = Term("--resume", *where); t.until(b"beforeclose")

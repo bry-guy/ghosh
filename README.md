@@ -65,9 +65,11 @@ work, and it needs no open port and no setup: it copies itself to
   `scp`, `rsync` and `git` keep using ssh themselves.
 
 Closing the window ends the session, as with ssh. To have only the program itself
-end it, put this in `~/.ghosh` on your machine:
+end it on some hosts, use `~/.ghosh` on your machine. It is written like
+`~/.ssh/config`, and the first match counts:
 
-    on-close keep
+    Host devbox *.agents
+      OnWindowClose keep
 
 `ghosh --resume host` then brings it back. A kept shell with nothing running in it
 is ended after a week.
