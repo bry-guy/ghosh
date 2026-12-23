@@ -239,3 +239,48 @@ func (e *Engine) apply(f *Field, k key) bool {
 	}
 	return true
 }
+
+// Match finds the least input whose prediction satisfies ok, and makes it the
+// new base: the input up to there is handled.
+func (e *Engine) Match(ok func(Field) bool) (Field, bool) {
+	var field Field
+	at, found := e.start, false
+	e.replay(func(f Field, end uint64) bool {
+		if ok(f) {
+			field, at, found = f, end, true
+		}
+		return !found
+	})
+	if found {
+		field = Field{slices.Clone(field.Left), slices.Clone(field.Right), field.Room}
+		e.drop(at)
+		e.base = field
+	}
+	return field, found
+}
+
+// Handled is how much input the base field shows.
+func (e *Engine) Handled() uint64 { return e.start }
+
+// Pending reports whether there is input after the base field, and whether
+// what comes first is a key whose effect isn't known.
+func (e *Engine) Pending() (any, stopped bool) {
+	if len(e.buf) == 0 {
+		return false, false
+	}
+	a := next(e.buf).act
+	return true, a == actStop
+}
+
+// EndsStopped reports whether the last input is a key whose effect isn't
+// known, such as Enter.
+func (e *Engine) EndsStopped() bool {
+	last := key{act: actNone}
+	for b := e.buf; len(b) > 0; b = b[last.len:] {
+		last = next(b)
+	}
+	return last.act == actStop
+}
+
+// Forget drops all input so far and the field.
+func (e *Engine) Forget() { e.Reset(e.start + uint64(len(e.buf))) }

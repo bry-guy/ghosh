@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 
+	"github.com/bry-guy/ghosh/internal/synth"
 	"github.com/bry-guy/ghosh/internal/vt"
 	"github.com/bry-guy/ghosh/internal/wire"
 	"github.com/bry-guy/ghosh/leh"
@@ -61,6 +63,10 @@ type Session struct {
 	hinted bool
 	hold   time.Time
 
+	// synth makes hints while the program in the foreground sends none.
+	synth  *synth.Synth
+	native int // process group that sends its own hints; 0 for none
+
 	marked bool
 	mark   uint64 // client bytes accepted before the reply to "?"
 
@@ -86,7 +92,7 @@ func Start(id string, argv, env []string, cols, rows int) (*Session, error) {
 		f.Close()
 		return nil, err
 	}
-	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen}
+	s := &Session{ID: id, pty: f, cmd: cmd, screen: screen, synth: synth.New(screen)}
 	s.changed = sync.NewCond(&s.mu)
 	go s.readPty()
 	go s.writePty()
@@ -129,6 +135,7 @@ func (s *Session) readPty() {
 					time.AfterFunc(holdTime, s.wake)
 				}
 			}, s.osc)
+			s.look()
 			s.mu.Unlock()
 		}
 		if err != nil {
@@ -153,6 +160,60 @@ func (s *Session) readPty() {
 	s.changed.Broadcast()
 	s.mu.Unlock()
 	s.pty.Close()
+}
+
+// look asks synth about the screen. The lock is held.
+func (s *Session) look() {
+	if s.screen.Held() || s.isNative() {
+		return
+	}
+	if s.secret() {
+		s.synth.Forget()
+		s.unhint()
+		return
+	}
+	switch h, v := s.synth.Look(time.Now()); v {
+	case synth.Hint:
+		s.hold, s.hinted = time.Time{}, true
+		s.add(wire.Hint, []byte(h.String()))
+	case synth.Wrong:
+		s.unhint()
+	case synth.Wait:
+		time.AfterFunc(synth.GiveUp, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if !s.done {
+				s.look()
+			}
+		})
+	}
+}
+
+func (s *Session) unhint() {
+	if s.hinted {
+		s.hold, s.hinted = time.Time{}, false
+		s.add(wire.Hint, nil)
+	}
+}
+
+// isNative reports whether the foreground program sends its own hints.
+func (s *Session) isNative() bool {
+	if s.native == 0 {
+		return false
+	}
+	if g, err := unix.IoctlGetInt(int(s.pty.Fd()), unix.TIOCGPGRP); err == nil && g != s.native {
+		s.native, s.marked = 0, false
+		s.synth.Forget()
+		s.unhint()
+		return false
+	}
+	return true
+}
+
+// secret reports whether the program reads a line without showing it.
+func (s *Session) secret() bool {
+	t, err := getTermios(int(s.pty.Fd()))
+	return err == nil && t.Lflag&unix.ECHO == 0 && t.Lflag&unix.ICANON != 0
 }
 
 const (
@@ -186,6 +247,7 @@ func (s *Session) osc(body string) {
 	case leh.KindAsk:
 		s.items = append(s.items, input{[]byte(leh.Reply), true})
 		s.marked, s.mark = true, s.accepted
+		s.native, _ = unix.IoctlGetInt(int(s.pty.Fd()), unix.TIOCGPGRP)
 		s.add(wire.Hint, nil)
 		s.changed.Broadcast()
 	case leh.KindOff:
@@ -217,6 +279,9 @@ func (s *Session) writePty() {
 		}
 		in := s.items[0]
 		s.items = s.items[1:]
+		if !in.ours {
+			s.synth.Input(in.b) // before the program can answer
+		}
 		s.mu.Unlock()
 		if _, err := s.pty.Write(in.b); err != nil {
 			return

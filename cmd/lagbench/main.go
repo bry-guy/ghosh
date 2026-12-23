@@ -185,7 +185,8 @@ func main() {
 	}
 	r.EndsRight = session.ScreenText() == u.screen.Text()
 	if *dump {
-		fmt.Fprintln(os.Stderr, u.screen.Text())
+		x, y := u.screen.Cursor()
+		fmt.Fprintf(os.Stderr, "%s\ncursor %d,%d visible %v alt %v\n", u.screen.Text(), x, y, u.screen.CursorVisible(), u.screen.Alt())
 	}
 	if *asJSON {
 		check(json.NewEncoder(os.Stdout).Encode(r))
