@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"time"
 
 	"github.com/bry-guy/ghosh/internal/vt"
@@ -22,9 +24,14 @@ type Config struct {
 	Resize <-chan Size
 	// Dial opens a connection to the server. It is called again when one is
 	// lost.
-	Dial      func() (io.ReadWriteCloser, error)
+	Dial func() (io.ReadWriteCloser, error)
+	// Clip opens a connection to this machine's clipboard server.
+	Clip      func() (net.Conn, error)
+	Session   string // resume this one
 	Cmd, Env  []string
 	NoPredict bool
+	// Ready is called once, when first connected.
+	Ready func()
 }
 
 type frame struct {
@@ -43,6 +50,11 @@ type client struct {
 	frames chan frame
 	group  []frame // events waiting for the rest of their group
 
+	joined  chan joined
+	heard   time.Time // when the server last sent anything
+	streams map[uint32]net.Conn
+	tail    string // the last keys, to spot the way out while offline
+
 	session string
 	seq     uint64 // next event wanted
 	sent    uint64 // input bytes sent or waiting
@@ -50,7 +62,22 @@ type client struct {
 	acked   uint64
 }
 
+// joined is the outcome of a connection attempt.
+type joined struct {
+	conn    io.ReadWriteCloser
+	welcome wire.WelcomeMsg
+	err     error
+}
+
+// ErrLeft is returned when the user left a session that can't be reached.
+var ErrLeft = errors.New("disconnected; the session is still there")
+
 var errGone = errors.New("the session has ended")
+
+const (
+	pingEvery = 3 * time.Second
+	deadAfter = 10 * time.Second
+)
 
 // Run attaches until the program ends and returns its exit code.
 func Run(cfg Config) (int, error) {
@@ -59,11 +86,18 @@ func Run(cfg Config) (int, error) {
 		return 1, err
 	}
 	defer screen.Close()
-	c := &client{Config: cfg, screen: screen, over: newOverlay(screen), frames: make(chan frame, 256)}
-	if err := c.connect(); err != nil {
-		return 1, err
+	c := &client{Config: cfg, session: cfg.Session, screen: screen, over: newOverlay(screen), frames: make(chan frame, 256), joined: make(chan joined, 1), streams: map[uint32]net.Conn{}}
+	j := c.connect(c.hello())
+	if j.err != nil {
+		return 1, j.err
 	}
-	defer func() { c.conn.Close() }()
+	c.join(j)
+	if cfg.Ready != nil {
+		cfg.Ready()
+	}
+	defer func() { c.lose() }()
+	ping := time.NewTicker(pingEvery)
+	defer ping.Stop()
 
 	keys := make(chan []byte)
 	stop := make(chan struct{})
@@ -88,7 +122,25 @@ func Run(cfg Config) (int, error) {
 	for {
 		select {
 		case b := <-keys:
+			if c.leaving(b) {
+				return 1, ErrLeft
+			}
 			c.key(b)
+		case <-ping.C:
+			if c.conn == nil {
+				continue
+			}
+			if time.Since(c.heard) > deadAfter {
+				c.lose()
+				c.rejoin()
+				continue
+			}
+			c.send(wire.Ping)
+		case j := <-c.joined:
+			if j.err != nil {
+				return 1, j.err
+			}
+			c.join(j)
 		case s := <-c.Resize:
 			c.resize(s)
 		case f := <-c.frames:
@@ -100,59 +152,111 @@ func Run(cfg Config) (int, error) {
 	}
 }
 
-func (c *client) connect() error {
+func (c *client) hello() wire.HelloMsg {
+	return wire.HelloMsg{V: wire.Version, Session: c.session, Seq: c.seq, Cols: c.Size.Cols, Rows: c.Size.Rows, Cmd: c.Cmd, Env: c.Env}
+}
+
+// connect dials and says hello. It doesn't touch the client's state, so it
+// can run beside it.
+func (c *client) connect(hello wire.HelloMsg) (j joined) {
 	conn, err := c.Dial()
 	if err != nil {
-		return err
+		return joined{err: err}
 	}
-	hello := wire.HelloMsg{V: wire.Version, Session: c.session, Seq: c.seq, Cols: c.Size.Cols, Rows: c.Size.Rows, Cmd: c.Cmd, Env: c.Env}
+	defer func() {
+		if j.err != nil {
+			conn.Close()
+		}
+	}()
 	if err := wire.WriteJSON(conn, wire.Hello, hello); err != nil {
-		conn.Close()
-		return err
+		return joined{err: err}
 	}
 	t, b, err := wire.Read(conn)
-	var w wire.WelcomeMsg
-	if err == nil && (t != wire.Welcome || json.Unmarshal(b, &w) != nil) {
-		err = errors.New("unexpected reply from the server")
-	}
 	if err != nil {
-		conn.Close()
-		return err
+		return joined{err: err}
 	}
-	if w.Err != "" {
-		conn.Close()
-		return errors.Join(errGone, errors.New(w.Err))
+	if t != wire.Welcome || json.Unmarshal(b, &j.welcome) != nil {
+		return joined{err: errors.New("unexpected reply from the server")}
 	}
-	c.session = w.Session
-	c.conn = conn
+	if j.welcome.Err != "" {
+		return joined{err: fmt.Errorf("%w: %s", errGone, j.welcome.Err)}
+	}
+	j.conn = conn
+	return j
+}
+
+// join starts using a new connection.
+func (c *client) join(j joined) {
+	c.session, c.conn, c.heard = j.welcome.Session, j.conn, time.Now()
 	c.gen++
 	go func(gen int) {
 		for {
-			t, b, err := wire.Read(conn)
+			t, b, err := wire.Read(j.conn)
 			c.frames <- frame{gen, t, b, err}
 			if err != nil {
 				return
 			}
 		}
 	}(c.gen)
-	c.ack(w.In)
-	if len(c.unacked) > 0 {
-		_ = wire.Write(conn, wire.Input, wire.U64(c.acked), c.unacked)
+	if c.gen == 1 { // someone may have typed before us
+		c.sent, c.acked = j.welcome.In, j.welcome.In
+		c.over.engine.Reset(j.welcome.In)
 	}
-	return nil
+	c.ack(j.welcome.In)
+	c.send(wire.Resize, size(c.Size))
+	if len(c.unacked) > 0 {
+		c.send(wire.Input, wire.U64(c.acked), c.unacked)
+	}
 }
 
-func (c *client) reconnect() error {
-	c.conn.Close()
-	wait := 100 * time.Millisecond
-	for {
-		err := c.connect()
-		if err == nil || errors.Is(err, errGone) {
-			return err
-		}
-		time.Sleep(wait)
-		wait = min(wait*2, 3*time.Second)
+// lose drops the connection. Typing goes on.
+func (c *client) lose() {
+	if c.conn != nil {
+		c.conn.Close()
+		c.conn = nil
 	}
+	c.gen++
+	c.group = nil // the server sends it again
+	for id, s := range c.streams {
+		s.Close()
+		delete(c.streams, id)
+	}
+}
+
+func (c *client) rejoin() {
+	hello := c.hello()
+	go func() {
+		wait := 100 * time.Millisecond
+		for {
+			j := c.connect(hello)
+			if j.err == nil || errors.Is(j.err, errGone) {
+				c.joined <- j
+				return
+			}
+			time.Sleep(wait)
+			wait = min(wait*2, 3*time.Second)
+		}
+	}()
+}
+
+// send writes a frame if there is a connection. Errors show up on the reader.
+func (c *client) send(t wire.Type, parts ...[]byte) {
+	if c.conn != nil {
+		_ = wire.Write(c.conn, t, parts...)
+	}
+}
+
+// leaving reports whether the user typed ssh's way out, Enter ~ . , while
+// there is no connection.
+func (c *client) leaving(b []byte) bool {
+	c.tail += string(b)
+	c.tail = c.tail[max(0, len(c.tail)-3):]
+	return c.conn == nil && c.tail == "\r~."
+}
+
+func size(s Size) []byte {
+	b := binary.BigEndian.AppendUint16(nil, uint16(s.Cols))
+	return binary.BigEndian.AppendUint16(b, uint16(s.Rows))
 }
 
 func (c *client) ack(to uint64) {
@@ -165,7 +269,7 @@ func (c *client) ack(to uint64) {
 func (c *client) key(b []byte) {
 	c.over.engine.Input(b)
 	c.show(nil)
-	_ = wire.Write(c.conn, wire.Input, wire.U64(c.sent), b)
+	c.send(wire.Input, wire.U64(c.sent), b)
 	c.sent += uint64(len(b))
 	c.unacked = append(c.unacked, b...)
 }
@@ -178,8 +282,7 @@ func (c *client) resize(s Size) {
 	c.over.engine.Off()
 	c.over.drawn, c.over.moved = nil, false
 	_ = c.screen.Resize(s.Cols, s.Rows)
-	b := binary.BigEndian.AppendUint16(nil, uint16(s.Cols))
-	_ = wire.Write(c.conn, wire.Resize, binary.BigEndian.AppendUint16(b, uint16(s.Rows)))
+	c.send(wire.Resize, size(s))
 }
 
 // batch takes f. When its group is complete it is drawn as one update.
@@ -188,8 +291,17 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 		return 0, false, nil
 	}
 	if f.err != nil {
-		c.group = nil // the server sends it again
-		return 1, false, c.reconnect()
+		c.lose()
+		c.rejoin()
+		return 0, false, nil
+	}
+	c.heard = time.Now()
+	switch f.typ {
+	case wire.Pong:
+		return 0, false, nil
+	case wire.Open, wire.Data, wire.Close:
+		c.stream(f.typ, f.b)
+		return 0, false, nil
 	}
 	c.group = append(c.group, f)
 	if f.typ&wire.More != 0 {
@@ -226,6 +338,38 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 	c.over.settle()
 	c.show(out)
 	return 0, false, nil
+}
+
+// stream carries a connection between a program on the server and this
+// machine's clipboard.
+func (c *client) stream(t wire.Type, b []byte) {
+	if len(b) < 4 {
+		return
+	}
+	id := binary.BigEndian.Uint32(b)
+	s := c.streams[id]
+	switch {
+	case t == wire.Open:
+		var err error
+		if c.Clip == nil {
+			err = errors.New("no clipboard")
+		} else {
+			s, err = c.Clip()
+		}
+		if err != nil {
+			c.send(wire.Close, b[:4])
+			return
+		}
+		c.streams[id] = s
+		conn := c.conn
+		go wire.Pump(s, conn, id)
+	case s == nil:
+	case t == wire.Data:
+		_, _ = s.Write(b[4:])
+	case t == wire.Close:
+		wire.CloseWrite(s)
+		delete(c.streams, id)
+	}
 }
 
 func (c *client) hint(seq string, delivered uint64) {

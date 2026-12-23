@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""End-to-end check of `ghosh host` against an sshd: install, type, lose the
+connection, keep typing, resume, clipboard socket, exit code, reattach.
+
+Usage: demo/ssh_test.py <host> [ssh command]"""
+import fcntl, os, pty, re, select, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ghosh, host = root + "/bin/ghosh", sys.argv[1]
+ssh = sys.argv[2] if len(sys.argv) > 2 else "ssh"
+
+# ssh, except while the "down" file exists.
+work = tempfile.mkdtemp()
+down, wrapper = work + "/down", work + "/ssh"
+with open(wrapper, "w") as f:
+    f.write(f'#!/bin/sh\n[ -e {down} ] && exit 255\nexec {ssh} "$@"\n')
+os.chmod(wrapper, 0o755)
+ssh = wrapper
+
+clip = work + "/clip"
+srv = socket.socket(socket.AF_UNIX); srv.bind(clip); srv.listen()
+def serve():
+    while True:
+        c, _ = srv.accept()
+        c.sendall(b"clip:" + c.recv(100)); c.close()
+threading.Thread(target=serve, daemon=True).start()
+
+class Term:
+    def __init__(self, *args):
+        self.out = b""
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            os.environ["ORANGEADE_SOCKET"] = clip
+            os.execv(ghosh, [ghosh, "-ssh", ssh, *args])
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 90, 0, 0))
+    def read(self, secs):
+        end = time.time() + secs
+        while time.time() < end:
+            if select.select([self.fd], [], [], 0.05)[0]:
+                try: self.out += os.read(self.fd, 65536)
+                except OSError: return
+    def until(self, want, secs=15):
+        end = time.time() + secs
+        while want not in self.out:
+            if time.time() > end:
+                sys.exit(f"FAIL: no {want!r} in {self.out[-600:]!r}")
+            self.read(0.1)
+    def send(self, s): os.write(self.fd, s.encode())
+    def ssh_pid(self):
+        kids = subprocess.run(["ps", "-o", "pid=,args=", "--ppid", str(self.pid)], capture_output=True, text=True).stdout
+        return int(re.search(r"(\d+) ssh", kids).group(1))
+
+def ok(name, extra=""): print("ok  ", name, extra)
+
+t0 = time.time()
+t = Term(host, "bash", "--norc")
+t.until(b"$ "); ok("connected", f"{time.time()-t0:.2f}s")
+for c in "echo o''ne\r": t.send(c); t.read(0.03)
+t.until(b"one\r\n"); ok("typing")
+
+t.send("python3 -c 'import socket,os;s=socket.socket(1);s.connect(os.environ[\"ORANGEADE_SOCKET\"]);s.send(b\"h\"+b\"i\");print(s.recv(99))'\r")
+t.until(b"b'clip:hi'"); ok("clipboard socket"); t.read(0.5)
+
+t.out = b""
+open(down, "w").close()
+os.kill(t.ssh_pid(), signal.SIGKILL)
+t.read(0.3)
+for c in "echo of''fline":
+    t.send(c); t.read(0.03)
+t.read(0.3)
+plain = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", t.out)
+assert b"echo of''fline" in plain, plain
+ok("typing shows while offline")
+t.send("\r"); t.read(0.3)
+assert b"offline" not in t.out
+os.remove(down); t0 = time.time(); t.until(b"offline\r\n"); ok("resumed", f"{time.time()-t0:.2f}s after the network came back")
+t.read(0.5)
+assert t.out.count(b"offline\r\n") == 1, "input was run twice"
+ok("exactly once")
+
+t.send("echo before''close\r"); t.until(b"beforeclose\r\n")
+os.kill(t.pid, signal.SIGHUP); os.waitpid(t.pid, 0); os.close(t.fd); time.sleep(0.3)
+t = Term("-r", host); t.until(b"beforeclose"); ok("reattached with the screen")
+t.send("exit 7\r"); t.read(1.5)
+_, st = os.waitpid(t.pid, 0)
+assert os.waitstatus_to_exitcode(st) == 7, os.waitstatus_to_exitcode(st)
+ok("exit code")
+left = subprocess.run([ghosh, "-ssh", ssh, "-l", host], capture_output=True, text=True).stdout.split()
+assert not left, left
+ok("nothing left behind")

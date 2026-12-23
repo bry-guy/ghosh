@@ -23,6 +23,11 @@ const (
 	Hint    Type = 'L' // u64 seq, u64 delivered, body; "" ends hints
 	Exit    Type = 'X' // u64 seq, u64 delivered, JSON ExitMsg
 
+	// Either way: connections to the clipboard socket. u32 id, then bytes.
+	Open  Type = 'o' // server to client
+	Data  Type = 'd'
+	Close Type = 'c'
+
 	// Either way.
 	Ping Type = 'P' // echoed back as Pong
 	Pong Type = 'Q'
@@ -53,6 +58,10 @@ type WelcomeMsg struct {
 type ExitMsg struct {
 	Code int `json:"code"`
 }
+
+// Magic comes before the server's first frame. What a login shell prints
+// before it is skipped.
+const Magic = "\x00ghosh1\n"
 
 const maxFrame = 16 << 20
 

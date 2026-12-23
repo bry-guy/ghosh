@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"sync"
@@ -70,8 +71,10 @@ type Session struct {
 	marked bool
 	mark   uint64 // client bytes accepted before the reply to "?"
 
-	client io.Closer
-	split  splitter
+	client  io.ReadWriteCloser
+	streams map[uint32]net.Conn
+	lastID  uint32
+	split   splitter
 }
 
 type input struct {
@@ -331,10 +334,22 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 	if s.client != nil {
 		s.client.Close()
 	}
+	s.dropStreams()
+	conn = &lockedConn{ReadWriteCloser: conn}
 	s.client = conn
+	defer func() {
+		s.mu.Lock()
+		if s.client == conn {
+			s.client = nil
+			s.dropStreams()
+		}
+		s.mu.Unlock()
+	}()
 	next := h.Seq
 	var snapshot []byte
-	if next < s.first || next > s.first+uint64(len(s.log)) {
+	// A new client in an old session gets the screen, not the old output:
+	// its terminal would answer old queries again.
+	if h.Session != "" && h.Seq == 0 || next < s.first || next > s.first+uint64(len(s.log)) {
 		b, err := s.screen.Snapshot()
 		if err != nil {
 			s.mu.Unlock()
@@ -345,17 +360,13 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 	}
 	welcome := wire.WelcomeMsg{V: wire.Version, Session: s.ID, In: s.accepted}
 	delivered := s.delivered
+	// Before the lock goes, so that no stream frame can come first.
+	err := wire.WriteJSON(conn, wire.Welcome, welcome)
 	s.mu.Unlock()
-
-	var wmu sync.Mutex
-	write := func(t wire.Type, parts ...[]byte) error {
-		wmu.Lock()
-		defer wmu.Unlock()
-		return wire.Write(conn, t, parts...)
-	}
-	if err := wire.WriteJSON(conn, wire.Welcome, welcome); err != nil {
+	if err != nil {
 		return err
 	}
+	write := func(t wire.Type, parts ...[]byte) error { return wire.Write(conn, t, parts...) }
 	if snapshot != nil {
 		if err := write(wire.Output, wire.U64(next-1), wire.U64(delivered), snapshot); err != nil {
 			return err
@@ -384,6 +395,8 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 				if len(b) == 4 {
 					s.resize(int(binary.BigEndian.Uint16(b)), int(binary.BigEndian.Uint16(b[2:])))
 				}
+			case wire.Data, wire.Close:
+				s.stream(t, b)
 			case wire.Ping:
 				if write(wire.Pong, b) != nil {
 					return
@@ -422,6 +435,74 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 				return nil
 			}
 		}
+	}
+}
+
+// lockedConn lets several goroutines write whole frames.
+type lockedConn struct {
+	io.ReadWriteCloser
+	mu sync.Mutex
+}
+
+func (c *lockedConn) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ReadWriteCloser.Write(b)
+}
+
+// Forward carries connections to l to the user's machine.
+func (s *Session) Forward(l net.Listener) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		conn := s.client
+		if conn == nil {
+			s.mu.Unlock()
+			c.Close()
+			continue
+		}
+		s.lastID++
+		id := s.lastID
+		if s.streams == nil {
+			s.streams = map[uint32]net.Conn{}
+		}
+		s.streams[id] = c
+		s.mu.Unlock()
+		go func() {
+			if wire.Write(conn, wire.Open, binary.BigEndian.AppendUint32(nil, id)) == nil {
+				wire.Pump(c, conn, id)
+			}
+		}()
+	}
+}
+
+func (s *Session) stream(t wire.Type, b []byte) {
+	if len(b) < 4 {
+		return
+	}
+	id := binary.BigEndian.Uint32(b)
+	s.mu.Lock()
+	c := s.streams[id]
+	if t == wire.Close {
+		delete(s.streams, id)
+	}
+	s.mu.Unlock()
+	switch {
+	case c == nil:
+	case t == wire.Data:
+		_, _ = c.Write(b[4:])
+	default:
+		c.Close()
+	}
+}
+
+func (s *Session) dropStreams() {
+	for id, c := range s.streams {
+		c.Close()
+		delete(s.streams, id)
 	}
 }
 
