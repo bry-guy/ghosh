@@ -21,6 +21,9 @@ import (
 // keepExit is how long a finished session waits to tell its client.
 const keepExit = 10 * time.Minute
 
+// abandoned is how long a shell with nothing running waits for its user.
+const abandoned = 7 * 24 * time.Hour
+
 var validID = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
 // dir holds one socket per session, for this user only.
@@ -194,6 +197,8 @@ func Daemon(id string) error {
 	}()
 	ended := make(chan struct{})
 	var expire <-chan time.Time
+	idle := time.NewTicker(time.Hour)
+	defer idle.Stop()
 	start := time.After(30 * time.Second) // a client that never says hello
 	for {
 		select {
@@ -229,6 +234,10 @@ func Daemon(id string) error {
 			}()
 		case <-ended:
 			ended, expire = nil, time.After(keepExit)
+		case <-idle.C:
+			if s != nil && s.Abandoned(abandoned) {
+				s.Hangup()
+			}
 		case <-told:
 			return nil
 		case <-expire:

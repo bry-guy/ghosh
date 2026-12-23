@@ -76,6 +76,7 @@ type Session struct {
 	mark   uint64 // client bytes accepted before the reply to "?"
 
 	client  io.ReadWriteCloser
+	left    time.Time // when the last client went
 	streams map[uint32]net.Conn
 	lastID  uint32
 	split   splitter
@@ -90,6 +91,9 @@ type input struct {
 func Start(id string, argv, env []string, cols, rows int) (*Session, error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), env...)
+	if !hasTerminfo(lookup(cmd.Env, "TERM", "")) {
+		cmd.Env = append(cmd.Env, "TERM=xterm-256color")
+	}
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		return nil, err
@@ -382,7 +386,7 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 	defer func() {
 		s.mu.Lock()
 		if s.client == conn {
-			s.client = nil
+			s.client, s.left = nil, time.Now()
 			s.dropStreams()
 		}
 		s.mu.Unlock()
@@ -491,6 +495,21 @@ func (c *lockedConn) Write(b []byte) (int, error) {
 	defer c.mu.Unlock()
 	return c.ReadWriteCloser.Write(b)
 }
+
+// Abandoned reports whether nobody has been here for a long time, and only a
+// shell waits at its prompt.
+func (s *Session) Abandoned(after time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != nil || s.done || time.Since(s.left) < after {
+		return false
+	}
+	g, err := unix.IoctlGetInt(int(s.pty.Fd()), unix.TIOCGPGRP)
+	return err == nil && g == s.cmd.Process.Pid && synth.IsShell(processName(g))
+}
+
+// Hangup tells the program that its terminal is gone.
+func (s *Session) Hangup() { _ = s.cmd.Process.Signal(syscall.SIGHUP) }
 
 // Forward carries connections to l to the user's machine.
 func (s *Session) Forward(l net.Listener) {

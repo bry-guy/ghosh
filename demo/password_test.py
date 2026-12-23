@@ -26,7 +26,7 @@ bad = False
 for hint in ("n=0:b=2:w=40", "b=2:w=40", "b=2:w=40:c=r"):
     pid, fd = pty.fork()
     if pid == 0:
-        os.execv(root + "/bin/ghosh", ["ghosh", "-local", "-lag", "300ms", "--", sys.executable, app, hint])
+        os.execv(root + "/bin/ghosh", ["ghosh", "--local", "--lag", "300ms", "--", sys.executable, app, hint])
     out = b""
 
     def read(secs):

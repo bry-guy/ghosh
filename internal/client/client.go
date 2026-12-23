@@ -31,7 +31,9 @@ type Config struct {
 	Cmd, Env  []string
 	NoPredict bool
 	// Ready is called once, when first connected.
-	Ready func()
+	Ready func(session string)
+	// Fatal reports whether an error from Dial is no use trying again after.
+	Fatal func(error) bool
 }
 
 type frame struct {
@@ -93,7 +95,7 @@ func Run(cfg Config) (int, error) {
 	}
 	c.join(j)
 	if cfg.Ready != nil {
-		cfg.Ready()
+		cfg.Ready(c.session)
 	}
 	defer func() { c.lose() }()
 	ping := time.NewTicker(pingEvery)
@@ -229,7 +231,7 @@ func (c *client) rejoin() {
 		wait := 100 * time.Millisecond
 		for {
 			j := c.connect(hello)
-			if j.err == nil || errors.Is(j.err, errGone) {
+			if j.err == nil || errors.Is(j.err, errGone) || c.Fatal != nil && c.Fatal(j.err) {
 				c.joined <- j
 				return
 			}

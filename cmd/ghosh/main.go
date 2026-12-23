@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -33,91 +34,144 @@ func main() {
 
 const usage = `ghosh is ssh with typing that feels local, and sessions that survive the network.
 
-  ghosh [user@]host [command...]   start a session
-  ghosh -r [user@]host [id]        go back to one (the only one, without id)
-  ghosh -l [user@]host             list sessions
-  ghosh -local [command...]        try it on this machine, with -lag 200ms
+  ghosh [ssh options] [user@]host [command]   as ssh
+  ghosh --resume host [id]                    go back to a session
+  ghosh --list host                           list sessions
+  ghosh --local [command]                     try it on this machine, with --lag 200ms
 
-Closing the window leaves the session running. If the host can't be reached,
-Enter ~ . gives up, as in ssh.
+Closing the window leaves the session running. While the host can't be
+reached, Enter ~ . gives up. What isn't a terminal session (pipes, -N, -W, a
+host that can't run ghosh) is left to ssh.
 
 `
 
 func run() (int, error) {
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
+	args := os.Args[1:]
+	if len(args) > 0 {
+		switch args[0] {
 		case "_relay":
-			if len(os.Args) > 2 && os.Args[2] != sshlink.Build() {
-				return sshlink.OtherBuild, nil
-			}
 			return done(server.Relay(stdio{os.Stdin, os.Stdout}))
 		case "_list":
+			fmt.Print(wire.Magic)
 			for _, id := range server.List() {
 				fmt.Println(id)
 			}
 			return 0, nil
 		case "_session":
-			if len(os.Args) != 3 {
+			if len(args) != 2 {
 				return 2, errors.New("want an id")
 			}
-			return done(server.Daemon(os.Args[2]))
+			return done(server.Daemon(args[1]))
 		}
 	}
+
 	var (
 		link      lag.Link
-		ssh       = flag.String("ssh", "ssh", "ssh `command`, for options that are not in ~/.ssh/config")
-		resume    = flag.Bool("r", false, "go back to a session")
-		list      = flag.Bool("l", false, "list sessions")
-		local     = flag.Bool("local", false, "run the program on this machine")
-		noPredict = flag.Bool("no-predict", false, "show only what the program has drawn")
+		own       = flag.NewFlagSet("ghosh", flag.ContinueOnError)
+		resume    = own.Bool("resume", false, "")
+		list      = own.Bool("list", false, "")
+		local     = own.Bool("local", false, "")
+		version   = own.Bool("version", false, "")
+		noPredict = own.Bool("no-predict", false, "show only what the program has drawn")
 	)
-	flag.DurationVar(&link.RTT, "lag", 0, "with -local: round trip to simulate")
-	flag.DurationVar(&link.Jitter, "jitter", 0, "with -local: extra delay, up to this much each way")
-	flag.Float64Var(&link.Loss, "loss", 0, "with -local: chance that a packet is lost")
-	flag.Usage = func() {
-		fmt.Fprint(os.Stderr, usage)
-		flag.PrintDefaults()
+	own.DurationVar(&link.RTT, "lag", 0, "")
+	own.DurationVar(&link.Jitter, "jitter", 0, "")
+	own.Float64Var(&link.Loss, "loss", 0, "")
+	own.Usage = func() { fmt.Fprint(os.Stderr, usage) }
+	// Ours are the leading options with two dashes; ssh has none.
+	mine := 0
+	for mine < len(args) && len(args[mine]) > 2 && strings.HasPrefix(args[mine], "--") {
+		switch args[mine] {
+		case "--lag", "--jitter", "--loss":
+			mine++
+		}
+		mine++
 	}
-	flag.Parse()
-	args := flag.Args()
+	mine = min(mine, len(args))
+	if err := own.Parse(args[:mine]); errors.Is(err, flag.ErrHelp) {
+		return 0, nil
+	} else if err != nil {
+		return 2, nil
+	}
+	args = args[mine:]
 
 	cfg := client.Config{NoPredict: *noPredict, Clip: clip.Dialer(), Env: environ()}
-	if *local {
+	switch {
+	case *version:
+		fmt.Println("ghosh", sshlink.Build())
+		return 0, nil
+	case *local:
+		if len(args) > 0 && args[0] == "--" {
+			args = args[1:]
+		}
 		if cfg.Cmd = args; len(args) == 0 {
 			cfg.Cmd = []string{shell()}
 		}
 		cfg.Dial = dialLocal(link)
 		return attach(cfg)
-	}
-	if len(args) == 0 {
-		flag.Usage()
+	case len(args) == 0:
+		own.Usage()
 		return 2, nil
 	}
-	host := &sshlink.Host{SSH: strings.Fields(*ssh), Name: args[0]}
-	args = args[1:]
+
+	ssh, err := exec.LookPath("ssh")
+	if err != nil {
+		return 255, err
+	}
+	host := &sshlink.Host{SSH: ssh, Args: sshlink.Parse(args)}
+	plain := func() (int, error) {
+		return 255, syscall.Exec(ssh, append([]string{"ssh"}, args...), os.Environ())
+	}
 	switch {
 	case *list:
 		ids, err := host.List()
 		for _, id := range ids {
 			fmt.Println(id)
 		}
-		return done(err)
-	case *resume && len(args) > 0:
-		cfg.Session = args[0]
+		return done(quiet(err))
+	case *resume && len(host.Command) > 0:
+		cfg.Session = host.Command[0]
 	case *resume:
 		ids, err := host.List()
 		if err != nil {
-			return 1, err
+			return 255, quiet(err)
 		}
 		if len(ids) != 1 {
-			return 1, fmt.Errorf("%s has %d sessions\n%s", host.Name, len(ids), strings.Join(ids, "\n"))
+			return 1, fmt.Errorf("%s has %d sessions; add the id of one\n%s", host.Host, len(ids), strings.Join(ids, "\n"))
 		}
 		cfg.Session, _, _ = strings.Cut(ids[0], " ")
+	case host.Plain, !term.IsTerminal(int(os.Stdin.Fd())), !term.IsTerminal(int(os.Stdout.Fd())):
+		return plain()
 	default:
-		cfg.Cmd = args
+		cfg.Cmd = host.Command
 	}
 	cfg.Dial = host.Dial
-	return attach(cfg)
+	cfg.Fatal = func(err error) bool { return errors.Is(err, sshlink.ErrAuth) }
+	id := cfg.Session
+	cfg.Ready = func(session string) { id = session }
+	code, err := attach(cfg)
+	switch {
+	case errors.Is(err, sshlink.ErrUnsupported) && !*resume:
+		return plain()
+	case errors.Is(err, sshlink.ErrAuth):
+		// Start over: reading the terminal can't be stopped in this process,
+		// and ssh is about to ask for a password.
+		if self, e := os.Executable(); e == nil {
+			again := append([]string{"ghosh", "--resume"}, host.Options...)
+			return 255, syscall.Exec(self, append(again, host.Host, id), os.Environ())
+		}
+	case errors.Is(err, sshlink.ErrSSH):
+		return 255, nil
+	}
+	return code, err
+}
+
+// quiet drops errors that ssh has already explained.
+func quiet(err error) error {
+	if errors.Is(err, sshlink.ErrSSH) {
+		return nil
+	}
+	return err
 }
 
 func done(err error) (int, error) {
@@ -167,12 +221,18 @@ func attach(cfg client.Config) (int, error) {
 	cfg.Size = client.Size{Cols: cols, Rows: rows}
 	// ssh may ask for a password first, so go raw only once connected.
 	var old *term.State
-	cfg.Ready = func() { old, _ = term.MakeRaw(fd) }
+	ready := cfg.Ready
+	cfg.Ready = func(session string) {
+		old, _ = term.MakeRaw(fd)
+		if ready != nil {
+			ready(session)
+		}
+	}
 	code, err := client.Run(cfg)
 	if old != nil {
 		_ = term.Restore(fd, old)
 	}
-	if errors.Is(err, client.ErrLeft) {
+	if old != nil && err != nil {
 		fmt.Print(reset)
 	}
 	return code, err

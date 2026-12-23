@@ -4,12 +4,14 @@ package sshlink
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -19,14 +21,17 @@ import (
 	"github.com/bry-guy/ghosh/internal/wire"
 )
 
-const (
-	remotePath = `PATH="$HOME/.local/bin:$PATH"; `
-	notFound   = 127
+var (
+	// ErrUnsupported means that the host can be reached but not run ghosh.
+	ErrUnsupported = errors.New("the host can't run ghosh")
+	// ErrAuth means that a new connection needs the user, for a password or
+	// a changed host key.
+	ErrAuth = errors.New("ssh needs you to log in again")
+	// ErrSSH means that ssh failed, and has said why.
+	ErrSSH = errors.New("ssh failed")
 )
 
-// OtherBuild is the relay's exit code when it is not the client's build. The
-// client then installs its own. Sessions that are running keep theirs.
-const OtherBuild = 86
+const needMagic = "\x00ghosh?\n"
 
 // Build names this build: the commit, or the file's hash when it has changes.
 var Build = sync.OnceValue(func() string {
@@ -40,8 +45,8 @@ var Build = sync.OnceValue(func() string {
 				dirty = s.Value == "true"
 			}
 		}
-		if rev != "" && !dirty {
-			return rev
+		if len(rev) > 12 && !dirty {
+			return rev[:12]
 		}
 	}
 	self, err := os.Executable()
@@ -52,12 +57,27 @@ var Build = sync.OnceValue(func() string {
 	if err != nil {
 		return "unknown"
 	}
-	return fmt.Sprintf("%x", sha256.Sum256(b))[:16]
+	return fmt.Sprintf("%x", sha256.Sum256(b))[:12]
 })
 
+// script runs this build on the host. If it isn't there, it asks for it on
+// the same connection, so that the user logs in once. Builds are kept side by
+// side; old ones go after a month.
+func script(verb string) string {
+	lines := []string{
+		`d=$HOME/.cache/ghosh; b=$d/` + Build(),
+		`if [ ! -x $b ]; then printf "\000ghosh?\n%s\n" "$(uname -sm)"`,
+		`read n && [ "$n" -gt 0 ] || exit 0`,
+		`mkdir -p $d && head -c $n | gzip -dc > $b.$$ && chmod 755 $b.$$ && mv $b.$$ $b || exit 0`,
+		`find $d -type f -mtime +30 ! -name ` + Build() + ` -exec rm -f {} +`,
+		`fi; exec $b ` + verb,
+	}
+	return "sh -c '" + strings.Join(lines, "; ") + "'" // one line, for csh
+}
+
 type Host struct {
-	SSH    []string // the ssh command and its options
-	Name   string
+	Args
+	SSH    string // path of ssh
 	joined atomic.Bool
 }
 
@@ -74,22 +94,15 @@ func (c *conn) Close() error {
 	return nil
 }
 
-func (h *Host) command(remote string, opts ...string) *exec.Cmd {
-	args := append(append([]string{}, h.SSH[1:]...), opts...)
-	return exec.Command(h.SSH[0], append(args, "-T", h.Name, remote)...)
-}
-
-// Dial opens a connection. The first may ask for a password and installs
-// ghosh on the host if it is missing; later ones are silent.
+// Dial opens a connection. The first may ask the user things, such as a
+// password. Later ones never do.
 func (h *Host) Dial() (io.ReadWriteCloser, error) {
-	c, err := h.dial()
-	var exit *exec.ExitError
-	if !h.joined.Load() && errors.As(err, &exit) && (exit.ExitCode() == notFound || exit.ExitCode() == OtherBuild) {
-		if err := h.install(); err != nil {
-			return nil, err
-		}
-		c, err = h.dial()
+	var opts []string
+	if h.joined.Load() {
+		// A shared connection may be the one that just died.
+		opts = []string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ControlPath=none"}
 	}
+	c, err := h.start("_relay", opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -99,19 +112,45 @@ func (h *Host) Dial() (io.ReadWriteCloser, error) {
 
 // List is the sessions on the host, a line for each that starts with its id.
 func (h *Host) List() ([]string, error) {
-	cmd := h.command(remotePath + "exec ghosh _list")
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' }), err
+	c, err := h.start("_list", "-o", "ClearAllForwardings=yes")
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	b, err := io.ReadAll(c)
+	return strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' }), err
 }
 
-func (h *Host) dial() (io.ReadWriteCloser, error) {
-	opts := []string{"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"}
-	quiet := h.joined.Load()
-	if quiet {
-		opts = append(opts, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
+// stderr shows what ssh says until the session starts, and keeps it after.
+type stderr struct {
+	mu    sync.Mutex
+	quiet bool
+	b     bytes.Buffer
+}
+
+func (e *stderr) Write(p []byte) (int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.quiet {
+		return os.Stderr.Write(p)
 	}
-	cmd := h.command(remotePath+"exec ghosh _relay "+Build(), opts...)
+	if e.b.Len() < 4096 {
+		e.b.Write(p)
+	}
+	return len(p), nil
+}
+
+func (e *stderr) hush() {
+	e.mu.Lock()
+	e.quiet = true
+	e.mu.Unlock()
+}
+
+func (h *Host) start(verb string, opts ...string) (io.ReadWriteCloser, error) {
+	// Ours come first: ssh uses the first value it gets.
+	args := append(opts, "-T", "-o", "RemoteCommand=none", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2")
+	args = append(append(args, h.Options...), "--", h.Host, script(verb))
+	cmd := exec.Command(h.SSH, args...)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -120,83 +159,104 @@ func (h *Host) dial() (io.ReadWriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	var errs bytes.Buffer
-	cmd.Stderr = &errs
+	again := h.joined.Load()
+	errs := &stderr{quiet: again}
+	cmd.Stderr = errs
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	r := bufio.NewReaderSize(out, 64<<10)
-	if err := skipTo(r, wire.Magic); err != nil {
-		err = cmd.Wait()
-		if exit := new(exec.ExitError); errors.As(err, &exit) && (exit.ExitCode() == notFound || exit.ExitCode() == OtherBuild) {
-			return nil, err
+	got, err := skipTo(r, wire.Magic, needMagic)
+	if got == needMagic {
+		if err = h.install(r, in); err == nil {
+			_, err = skipTo(r, wire.Magic)
 		}
-		if msg := strings.TrimSpace(errs.String()); msg != "" {
-			return nil, errors.New(msg)
-		}
-		return nil, fmt.Errorf("ssh %s: %w", h.Name, err)
 	}
-	return &conn{r, in, cmd}, nil
+	if err == nil {
+		errs.hush()
+		return &conn{r, in, cmd}, nil
+	}
+	_ = in.Close()
+	code := -1
+	if e := new(exec.ExitError); errors.As(cmd.Wait(), &e) {
+		code = e.ExitCode()
+	}
+	if code == 255 {
+		msg := errs.b.String()
+		if again && (strings.Contains(msg, "Permission denied") || strings.Contains(msg, "verification failed")) {
+			return nil, ErrAuth
+		}
+		return nil, ErrSSH
+	}
+	if again {
+		return nil, ErrSSH
+	}
+	return nil, ErrUnsupported
 }
 
-func skipTo(r *bufio.Reader, magic string) error {
-	got := make([]byte, 0, len(magic))
+// skipTo reads past one of the markers and returns which.
+func skipTo(r *bufio.Reader, markers ...string) (string, error) {
+	var got []byte
 	for range 64 << 10 {
 		b, err := r.ReadByte()
 		if err != nil {
-			return err
+			return "", err
 		}
-		if len(got) == len(magic) {
-			got = append(got[:0], got[1:]...)
+		if b == 0 {
+			got = got[:0]
 		}
-		if got = append(got, b); string(got) == magic {
-			return nil
+		if len(got) < 32 {
+			got = append(got, b)
+		}
+		for _, m := range markers {
+			if string(got) == m {
+				return m, nil
+			}
 		}
 	}
-	return errors.New("no reply from ghosh on the host")
+	return "", errors.New("no reply from ghosh on the host")
 }
 
-// install copies this program to the host.
-func (h *Host) install() error {
-	out, err := h.command("uname -sm").Output()
-	if err != nil {
-		return fmt.Errorf("ssh %s: %w", h.Name, err)
-	}
-	f := strings.Fields(strings.ToLower(string(out)))
-	if len(f) < 2 {
-		return fmt.Errorf("can't tell what %s runs on", h.Name)
-	}
-	arch := map[string]string{"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[f[len(f)-1]]
-	goos := f[len(f)-2]
-	path, err := binaryFor(goos, arch)
-	if err != nil {
-		return fmt.Errorf("ghosh is not on %s, and %w", h.Name, err)
-	}
-	bin, err := os.Open(path)
+// install answers the script with a build for its system.
+func (h *Host) install(r *bufio.Reader, w io.Writer) error {
+	line, err := r.ReadString('\n')
 	if err != nil {
 		return err
 	}
-	defer bin.Close()
-	cmd := h.command(`d="$HOME/.local/bin"; n="$d/.ghosh.$$"; mkdir -p "$d" && cat > "$n" && chmod 755 "$n" && mv "$n" "$d/ghosh"`)
-	cmd.Stdin = bin
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("installing on %s: %w: %s", h.Name, err, bytes.TrimSpace(out))
+	f := strings.Fields(strings.ToLower(line))
+	arch := map[string]string{"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+	if len(f) != 2 || arch[f[1]] == "" {
+		_, _ = io.WriteString(w, "0\n")
+		return ErrUnsupported
 	}
-	return nil
+	bin, err := os.ReadFile(binaryFor(f[0], arch[f[1]]))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ghosh: %v\n", err)
+		_, _ = io.WriteString(w, "0\n")
+		return ErrUnsupported
+	}
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	_, _ = z.Write(bin)
+	_ = z.Close()
+	if _, err := fmt.Fprintf(w, "%d\n", b.Len()); err != nil {
+		return err
+	}
+	_, err = w.Write(b.Bytes())
+	return err
 }
 
-// binaryFor is this program, or a build for another system beside it.
-func binaryFor(goos, arch string) (string, error) {
+// binaryFor is this program, or the build for another system beside it.
+func binaryFor(goos, arch string) string {
 	self, err := os.Executable()
 	if err != nil {
-		return "", err
+		return ""
 	}
 	if goos == runtime.GOOS && arch == runtime.GOARCH {
-		return self, nil
+		return self
 	}
-	other := fmt.Sprintf("%s-%s-%s", self, goos, arch)
-	if _, err := os.Stat(other); err != nil {
-		return "", fmt.Errorf("there is no build for it at %s", other)
+	if p, err := filepath.EvalSymlinks(self); err == nil {
+		self = p
 	}
-	return other, nil
+	return fmt.Sprintf("%s-%s-%s", self, goos, arch)
 }

@@ -29,6 +29,8 @@ var (
 
 const maxPrompts = 1000
 
+func IsShell(program string) bool { return slices.Contains(shells, program) }
+
 func OpenPrompts(file string) *Prompts {
 	p := &Prompts{file: file, seen: map[string]bool{}}
 	b, _ := os.ReadFile(file)
@@ -49,7 +51,7 @@ func (p *Prompts) known(program, prompt string) bool {
 	if text == "" || slices.Contains(modal, program) {
 		return false
 	}
-	if slices.Contains(shells, program) {
+	if IsShell(program) {
 		last, _ := utf8.DecodeLastRuneInString(text)
 		return strings.ContainsRune("$#%>❯➜λ»", last)
 	}

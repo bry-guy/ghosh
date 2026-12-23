@@ -2,20 +2,19 @@
 """End-to-end check of `ghosh host` against an sshd: install, type, lose the
 connection, keep typing, resume, clipboard socket, exit code, reattach.
 
-Usage: demo/ssh_test.py <host> [ssh command]"""
+Usage: demo/ssh_test.py [ssh options] <host>"""
 import fcntl, os, pty, re, select, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ghosh, host = root + "/bin/ghosh", sys.argv[1]
-ssh = sys.argv[2] if len(sys.argv) > 2 else "ssh"
+ghosh, where = root + "/bin/ghosh", sys.argv[1:]
 
 # ssh, except while the "down" file exists.
 work = tempfile.mkdtemp()
 down, wrapper = work + "/down", work + "/ssh"
 with open(wrapper, "w") as f:
-    f.write(f'#!/bin/sh\n[ -e {down} ] && exit 255\nexec {ssh} "$@"\n')
+    f.write(f'#!/bin/sh\n[ -e {down} ] && exit 255\nexec /usr/bin/ssh "$@"\n')
 os.chmod(wrapper, 0o755)
-ssh = wrapper
+os.environ["PATH"] = work + ":" + os.environ["PATH"]
 
 clip = work + "/clip"
 srv = socket.socket(socket.AF_UNIX); srv.bind(clip); srv.listen()
@@ -31,7 +30,7 @@ class Term:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.environ["ORANGEADE_SOCKET"] = clip
-            os.execv(ghosh, [ghosh, "-ssh", ssh, *args])
+            os.execv(ghosh, [ghosh, *args])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 90, 0, 0))
     def read(self, secs):
         end = time.time() + secs
@@ -48,12 +47,12 @@ class Term:
     def send(self, s): os.write(self.fd, s.encode())
     def ssh_pid(self):
         kids = subprocess.run(["ps", "-o", "pid=,args=", "--ppid", str(self.pid)], capture_output=True, text=True).stdout
-        return int(re.search(r"(\d+) ssh", kids).group(1))
+        return int(re.search(r"(\d+) \S*ssh ", kids).group(1))
 
 def ok(name, extra=""): print("ok  ", name, extra)
 
 t0 = time.time()
-t = Term(host, "bash", "--norc")
+t = Term("-L", "28123:127.0.0.1:28124", *where, "bash", "--norc")
 t.until(b"$ "); ok("connected", f"{time.time()-t0:.2f}s")
 for c in "echo o''ne\r": t.send(c); t.read(0.03)
 t.until(b"one\r\n"); ok("typing")
@@ -62,6 +61,10 @@ t.send("python3 -c 'import socket,os;s=socket.socket(1);s.connect(os.environ[\"O
 t.until(b"b'clip:hi'"); ok("clipboard socket"); t.read(0.5)
 
 t.out = b""
+srv2 = socket.socket(); srv2.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv2.bind(("127.0.0.1", 28124)); srv2.listen()
+def forwarded():
+    c = socket.create_connection(("127.0.0.1", 28123), 3); s, _ = srv2.accept(); s.sendall(b"hi"); got = c.recv(2); c.close(); s.close(); return got == b"hi"
+assert forwarded(); ok("port forwarding")
 open(down, "w").close()
 os.kill(t.ssh_pid(), signal.SIGKILL)
 t.read(0.3)
@@ -77,14 +80,26 @@ os.remove(down); t0 = time.time(); t.until(b"offline\r\n"); ok("resumed", f"{tim
 t.read(0.5)
 assert t.out.count(b"offline\r\n") == 1, "input was run twice"
 ok("exactly once")
+assert forwarded(); ok("port forwarding after the resume")
 
 t.send("echo before''close\r"); t.until(b"beforeclose\r\n")
 os.kill(t.pid, signal.SIGHUP); os.waitpid(t.pid, 0); os.close(t.fd); time.sleep(0.3)
-t = Term("-r", host); t.until(b"beforeclose"); ok("reattached with the screen")
+t = Term("--resume", *where); t.until(b"beforeclose"); ok("reattached with the screen")
 t.send("exit 7\r"); t.read(1.5)
 _, st = os.waitpid(t.pid, 0)
 assert os.waitstatus_to_exitcode(st) == 7, os.waitstatus_to_exitcode(st)
 ok("exit code")
-left = subprocess.run([ghosh, "-ssh", ssh, "-l", host], capture_output=True, text=True).stdout.split()
+left = subprocess.run([ghosh, "--list", *where], capture_output=True, text=True).stdout.split()
 assert not left, left
 ok("nothing left behind")
+
+r = subprocess.run([ghosh, *where, "cat; echo err >&2; exit 5"], input=b"a\0b", capture_output=True)
+assert (r.stdout, r.returncode) == (b"a\0b", 5) and b"err" in r.stderr, r
+ok("pipes go through plain ssh")
+r = subprocess.run([ghosh, *where[:-1], "-o", "ConnectTimeout=2", "-p", "1", where[-1]], capture_output=True)
+assert r.returncode == 255, r
+ok("exit code 255 when unreachable")
+t = Term(*where[:-1], "-p", "1", where[-1]); t.read(2)
+_, st = os.waitpid(t.pid, 0)
+assert os.waitstatus_to_exitcode(st) == 255 and t.out.count(b"refused") == 1, t.out
+ok("ssh's own error, once")

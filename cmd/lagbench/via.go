@@ -49,9 +49,9 @@ func startVia(tool string, link lag.Link, r remote, script string, cols, rows in
 			cmd = exec.Command(ssh[0], append(ssh[1:], "-tt", "bench", script)...)
 			break
 		}
-		args := []string{"-ssh", strings.Join(ssh, " ")}
+		args := ssh[1:]
 		if mode == "off" {
-			args = append(args, "-no-predict")
+			args = append([]string{"--no-predict"}, args...)
 		}
 		cmd = exec.Command(r.ghosh, append(args, "bench", script)...)
 	case "mosh":
