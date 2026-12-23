@@ -1,0 +1,241 @@
+# Local Echo Hints (OSC 7600)
+
+- Status: draft, revision 0.1
+- Sequence: `OSC 7600 ; <body> ST`
+
+A program tells its terminal where its text caret is and which edits are plain
+edits. The terminal can then draw typing at once, on the user's side of the
+network, and replace its guess with the program's real frame when it arrives.
+
+The key words MUST, SHOULD and MAY are used as in RFC 2119.
+
+## 1. Why
+
+Over a slow link each key waits a round trip before it shows. Mosh hides this
+by guessing: it draws the key at the cursor and waits to see if the program
+does the same. It has to guess three things that the program already knows:
+
+1. **Where** typing goes. Is the cursor in a text field, or parked?
+2. **What** a key does here. Insert, or open a menu, or move in a list?
+3. **When** a key has been handled. Does this frame include my last key?
+
+Because it guesses, it must hold back until it has been right once, stay out of
+most full-screen programs, and take back mistakes on a timer. This protocol
+answers the three questions with one short sequence per frame.
+
+The model is the one networked games use. The program is the authority. The
+terminal predicts by replaying the keys the program has not handled yet on top
+of the last real frame. What is shown is always
+
+    last real frame + unhandled keys
+
+so a wrong prediction lasts at most until the next frame, and there is no
+state to get out of step.
+
+Goals: a program can add it in a few lines; a terminal that lacks it is
+unaffected; nothing about the program's text is sent that is not already on the
+screen. Not goals: running program logic in the terminal, predicting menus or
+scrolling, describing full widgets.
+
+## 2. Overview
+
+    program                               terminal
+       | -- OSC 7600 ; ? ST ----------------> |   ask
+       | <- OSC 7600 ; v=1 ST --------------- |   yes; both start counting input at 0
+       |                                      |
+       | -- frame, caret placed ------------> |
+       | -- OSC 7600 ; n=0:b=0:a=0:w=60 ST -> |   hint
+       | <- "h" "i" ------------------------- |   terminal draws "hi" at once
+       | -- frame showing "h" --------------> |
+       | -- OSC 7600 ; n=1:b=1:a=0:w=59 ST -> |   "h" handled: replay only "i"
+
+## 3. Wire format
+
+    ESC ] 7600 ; body (ESC \ | BEL)
+
+`body` is `?`, `-`, or `key=value` pairs joined by `:`. Keys are one or more
+lowercase letters. Values contain only `A-Z a-z 0-9 + / = . _ -`. Numbers are
+unsigned decimal, at most 18 digits. Receivers MUST ignore unknown keys and
+MUST ignore the whole sequence if a known key has an invalid value or if the
+body is longer than 1024 bytes. Senders SHOULD end with `ST`.
+
+### 3.1 Ask: `OSC 7600 ; ? ST` (program to terminal)
+
+A supporting terminal replies on the program's input with
+
+    OSC 7600 ; v=1 ST
+
+`v` is the protocol version. The program MUST NOT send hints before it has the
+reply. A program that needs a definite "no" can send DA1 (`CSI c`) after the
+question: if the DA1 reply comes first, there is no support.
+
+**The reply is also the input mark.** Both sides set their input count to 0 at
+the reply's last byte. Everything after it that the terminal writes to the
+program's input is counted in bytes: keys, pastes, mouse and focus reports, and
+replies to other queries. Both sides see the same bytes in the same order, so
+the counts agree with no clock or key naming.
+
+A program MUST ask again whenever its count may be off: after another program
+has read from the same terminal (an external editor, a shell-out, resume from
+`SIGTSTP`), or after it has flushed pending input. The new reply restarts the
+count, and hints sent before the reply are dead.
+
+### 3.2 Hint: `OSC 7600 ; key=value... ST` (program to terminal)
+
+| Key | Meaning | Default |
+|---|---|---|
+| `n` | Input bytes handled: the count (3.1) of input bytes whose effect this frame shows. | absent, see 4.4 |
+| `b` | Text cells before the caret, on the caret's row, that the ops may move over or erase. | `0` |
+| `a` | Text cells from the caret to the end of the text on this row. | `0` |
+| `w` | Cells from the caret to the end of the field on this row, counting the caret's cell. The terminal never draws past them. | required |
+| `o` | Allowed ops, see 3.3. | `ibm` |
+| `x` | base64 of UTF-8 characters that are *not* plain inserts here. | none |
+| `c` | How the caret is drawn: `t` the terminal's own cursor, `r` a reverse-video cell drawn by the program. | `t` |
+| `y`, `x0` | reserved | |
+
+**The caret is where the terminal's cursor is** when the sequence is parsed,
+whether or not the cursor is visible. The program moves the cursor to the caret
+(most already do, for input methods) and then sends the hint. No coordinates
+are sent, so nothing depends on screen origin, scrolling or panes.
+
+**The text style is the SGR state** when the sequence is parsed. Inserted text
+is drawn with it.
+
+A hint describes the frame it ends. A program SHOULD send it as the last thing
+in the frame, inside the synchronized update (mode 2026) if it uses one, and
+MUST send one with every frame that changes the field, the caret, or `n`.
+Frames that change none of these need no hint.
+
+A program MUST NOT send hints for input that is not shown as typed, such as
+passwords. If such a field takes the focus, it MUST send `-` first.
+
+### 3.3 Ops
+
+| Op | Key | Effect |
+|---|---|---|
+| `i` | a printable character not in `x` | Insert before the caret. The `a` cells after it move right. |
+| `b` | Backspace | Erase the character before the caret. |
+| `d` | Delete | Erase the character at the caret. |
+| `m` | Left, Right | Move the caret by one character within `b` and `a`. |
+| `e` | Home, End | Move the caret to the start or end of `b` and `a`. |
+| `r` | a printable character not in `x` | Overwrite the character at the caret, or append. Not together with `i`. |
+
+An op is in the list only if the key does *that and nothing the user would see
+as wrong*. Opening a completion menu as well as inserting is fine: the insert is
+right, and the menu comes a round trip later. Inserting a pair `()` for `(` is
+not fine: put `(` in `x`.
+
+`b` and `a` limit the ops. If Backspace at some point does more than erase one
+character (a paste marker, an indent), the program ends `b` there.
+
+On insert, cells of the field after the text are blank fill. If they hold
+something else (placeholder text, an inline suggestion) the terminal blanks
+them, so a placeholder needs no special case: it is a field with `b=0:a=0`.
+
+### 3.4 Off: `OSC 7600 ; - ST` (program to terminal)
+
+There is no caret to predict at. The program sends it when a field loses focus,
+when a mode without text entry starts, and before it exits.
+
+## 4. Terminal behavior
+
+### 4.1 Keys
+
+The terminal keeps the input it has sent since the oldest `n` it may still need,
+with byte offsets. A key is classified by what the user pressed, not by its
+encoding, so legacy and kitty encodings act the same. Key release events are
+no-ops.
+
+### 4.2 Predict
+
+Start at the frame the last hint ended, with its caret, `b`, `a` and `w`. Apply
+each key with an offset past `n`, in order. Stop at the first key that
+
+- is not allowed by `o`, or is in `x`,
+- would move or erase past `b` or `a`,
+- would make the text reach past `w` (`a + new width >= w` for an insert), or
+- the terminal cannot measure (combining input, an unfinished sequence).
+
+Keys after a stop are not applied until a later hint covers the key that
+stopped it: what it did is not known. Draw the result over the real screen and
+place the caret. The prediction is never written into the terminal's own
+screen state, scrollback or selection.
+
+### 4.3 Reconcile
+
+On a new hint, drop the old prediction and predict again from the new frame and
+its `n`. There is no per-character confirmation and nothing to time out. If the
+result is the same as what is shown, nothing changes on screen.
+
+Drawing SHOULD wait for the end of a synchronized update.
+
+### 4.4 Hints without `n`
+
+Some programs cannot see their input as bytes (an editor plugin, for example).
+They leave out `n`. The terminal then finds how far the program has got by
+content: it takes the smallest number of keys, past those already counted, whose
+prediction gives the new frame's text and caret on that row. If none does, it
+treats all keys sent before the last round trip as handled and the rest as not.
+
+This is a guess, and can be wrong for repeated characters. Programs that can
+count SHOULD count.
+
+### 4.5 When a hint ends
+
+A hint is dead after
+
+- the next hint or `-`,
+- a change to any cell of its row between `b` cells before the caret and `w`
+  cells from it, by output after the hint,
+- a scroll, screen switch or resize that moves that row,
+- a full reset (RIS) or soft reset (DECSTR),
+- the program that sent it no longer being in the foreground, if the terminal
+  can tell.
+
+Spinners, clocks and streamed output elsewhere on the screen do not end it.
+
+### 4.6 Presentation
+
+Predicted text SHOULD look like real text. A terminal MAY mark text that has
+waited unusually long (several seconds) so the user knows the link is down.
+
+A terminal on a fast link gains nothing and MAY draw no predictions, but SHOULD
+still answer `?`, since the link can change during a session.
+
+## 5. Things in between
+
+A program between the two (tmux, a session server) is a terminal to the program
+inside it and a program to the terminal outside. It either
+
+- answers `?` itself and sends its own hints outward with its own counts, or
+- does not answer, and drops 7600 in both directions.
+
+It MUST NOT pass hints through unchanged if it changes input bytes or screen
+positions.
+
+## 6. Security
+
+- A hint reveals nothing that is not on the screen: only cell counts.
+- A hostile program can only make the terminal draw the user's own typing, for
+  at most a round trip, within the program's own row. It could do that anyway.
+- The danger is showing typed secrets. A program that crashes with a live hint
+  may leave a password prompt behind. Terminals MUST apply 4.5, and MUST NOT
+  predict while the tty has echo off and line input on, if they can tell.
+- The reply is a constant. It contains nothing a program can choose.
+
+## 7. Open questions
+
+1. **Wrapping.** Prediction stops for a round trip when typing passes the end of
+   a row. Word wrap could be described with a wrap column and rule.
+2. **Word ops** (`ctrl-w`, `alt-b`). Word boundaries differ between programs.
+3. **Submit.** Enter in a chat box often clears the field; a `submit clears` op
+   would allow typing ahead.
+
+## Appendix: a minimal sender
+
+    at start:       write "\e]7600;?\e\\"
+    on the reply:   n = 0; on = true
+    on each input:  n += number of bytes, once handled
+    end of frame:   move cursor to caret; reset SGR
+                    if on: write "\e]7600;n={n}:b={before}:a={after}:w={room}\e\\"
+    on blur/exit:   write "\e]7600;-\e\\"

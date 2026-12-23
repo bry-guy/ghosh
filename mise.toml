@@ -1,0 +1,21 @@
+[tools]
+go = "1.26"
+zig = "0.17.1"
+cmake = "latest"
+node = "24"
+
+[env]
+PKG_CONFIG = "{{config_root}}/scripts/pkg-config"
+CGO_ENABLED = "1"
+
+[tasks.libghostty]
+description = "Build the pinned libghostty-vt static library into .cache/"
+run = "scripts/libghostty.sh"
+
+[tasks.build]
+description = "Build bin/ghosh and bin/leh"
+run = "go build -o bin/ ./cmd/..."
+
+[tasks.test]
+description = "Run all tests"
+run = "go test ./..."
