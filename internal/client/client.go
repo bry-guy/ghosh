@@ -234,7 +234,7 @@ func (c *client) rejoin() {
 				return
 			}
 			time.Sleep(wait)
-			wait = min(wait*2, 3*time.Second)
+			wait = min(wait*2, time.Second)
 		}
 	}()
 }

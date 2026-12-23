@@ -97,12 +97,12 @@ func (h *Host) Dial() (io.ReadWriteCloser, error) {
 	return c, nil
 }
 
-// List is the ids of the sessions on the host.
+// List is the sessions on the host, a line for each that starts with its id.
 func (h *Host) List() ([]string, error) {
 	cmd := h.command(remotePath + "exec ghosh _list")
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
-	return strings.Fields(string(out)), err
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' }), err
 }
 
 func (h *Host) dial() (io.ReadWriteCloser, error) {

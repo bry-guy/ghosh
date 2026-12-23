@@ -69,7 +69,7 @@ for c in "echo of''fline":
     t.send(c); t.read(0.03)
 t.read(0.3)
 plain = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", t.out)
-assert b"echo of''fline" in plain, plain
+assert b"echoof''fline" in plain.replace(b" ", b""), plain  # a space over a blank cell isn't painted
 ok("typing shows while offline")
 t.send("\r"); t.read(0.3)
 assert b"offline" not in t.out

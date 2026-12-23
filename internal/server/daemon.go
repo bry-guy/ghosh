@@ -40,7 +40,7 @@ func dir() (string, error) {
 	return d, os.Chmod(d, 0o700)
 }
 
-// List is the ids of the sessions on this machine, newest first.
+// List is the sessions on this machine, one line each: id, start, command.
 func List() []string {
 	d, err := dir()
 	if err != nil {
@@ -59,7 +59,8 @@ func List() []string {
 			continue
 		}
 		c.Close()
-		ids = append(ids, id)
+		info, _ := os.ReadFile(filepath.Join(d, id+".info"))
+		ids = append(ids, id+"  "+string(info))
 	}
 	return ids
 }
@@ -174,7 +175,7 @@ func Daemon(id string) error {
 	defer func() {
 		l.Close()
 		clip.Close()
-		for _, ext := range []string{".agent", ".log"} {
+		for _, ext := range []string{".agent", ".log", ".info"} {
 			os.Remove(path + ext)
 		}
 	}()
@@ -213,6 +214,11 @@ func Daemon(id string) error {
 					c.Close()
 					return err
 				}
+				what := strings.Join(h.Cmd, " ")
+				if what == "" {
+					what = "shell"
+				}
+				_ = os.WriteFile(path+".info", []byte(time.Now().Format("2006-01-02 15:04")+"  "+what), 0o600)
 				go s.Forward(clip)
 				go func() { s.Wait(); close(ended) }()
 			}

@@ -110,9 +110,9 @@ func run() (int, error) {
 			return 1, err
 		}
 		if len(ids) != 1 {
-			return 1, fmt.Errorf("%s has %d sessions: %s", host.Name, len(ids), strings.Join(ids, " "))
+			return 1, fmt.Errorf("%s has %d sessions\n%s", host.Name, len(ids), strings.Join(ids, "\n"))
 		}
-		cfg.Session = ids[0]
+		cfg.Session, _, _ = strings.Cut(ids[0], " ")
 	default:
 		cfg.Cmd = args
 	}
