@@ -27,6 +27,13 @@ def run(script, until, slow=0.0, act=None):
             except OSError:
                 break
             time.sleep(slow)
+    try:
+        gone, status = os.waitpid(pid, os.WNOHANG)
+        time.sleep(0.2 if until in tail else 0)
+    except ChildProcessError:
+        gone = 0
+    if until not in tail:
+        print(f"ended after {time.time() - start:.2f}s, exit status {status if gone else None}, last output {tail!r}")
     return b"".join(out), time.time() - start
 
 
