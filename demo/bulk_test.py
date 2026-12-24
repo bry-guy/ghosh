@@ -15,23 +15,29 @@ def run(script, until, slow=0.0, act=None):
     pid, fd = pty.fork()
     if pid == 0:
         os.execv(root + "/bin/ghosh", ["ghosh", "--local", "--lag", "100ms", "sh", "-c", script])
-    out, tail, start = [], b"", time.time()
+    out, tail, start, paced = [], b"", time.time(), 0
     while time.time() - start < 60 and until not in tail:
         if act and time.time() - start > act[0]:
             os.write(fd, act[1])
             act = None
         if select.select([fd], [], [], 0.05)[0]:
             try:
-                out.append(os.read(fd, 65536))
-                tail = (tail + out[-1])[-200:]
+                chunk = os.read(fd, 65536)
+                out.append(chunk)
+                tail = (tail + chunk)[-200:]
             except OSError:
                 break
-            time.sleep(slow)
+            if slow:
+                paced += len(chunk)
+                if paced >= 4096:
+                    time.sleep(slow * (paced // 4096))
+                    paced %= 4096
+    gone, status = 0, 0
     try:
         gone, status = os.waitpid(pid, os.WNOHANG)
         time.sleep(0.2 if until in tail else 0)
     except ChildProcessError:
-        gone = 0
+        pass
     if until not in tail:
         print(f"ended after {time.time() - start:.2f}s, exit status {status if gone else None}, last output {tail!r}")
     return b"".join(out), time.time() - start
