@@ -17,7 +17,8 @@ server receives it. The app's next frame always wins.
 The protocol doesn't depend on ghossh. For programs that don't send hints, ghossh's
 server watches them from beside, without lag, and writes the hints itself. That is a
 guess: when it is wrong, the wrong character shows for about one round trip, until the
-program's own output replaces it. `--no-predict` turns off both hints and guesses.
+program's own output replaces it. `Guess no` in `~/.ghossh` leaves only the hints;
+`--no-predict` turns off both.
 
 ## Does it work?
 
@@ -70,14 +71,17 @@ work, and it needs no open port and no setup: it copies itself to
   `scp`, `rsync` and `git` keep using ssh themselves.
 
 Closing the window ends the session, as with ssh. To have only the program itself
-end it on some hosts, use `~/.ghossh` on your machine. It is written like
-`~/.ssh/config`, and the first match counts:
+end it on some hosts, or to get instant typing only from programs that send hints, use
+`~/.ghossh` on your machine. It is written like `~/.ssh/config`, and the first match
+counts for each setting:
 
     Host devbox *.agents
       OnWindowClose keep
+    Host prod
+      Guess no
 
-`ghossh --resume host` then brings it back. A kept shell with nothing running in it
-is ended after a week.
+`ghossh --resume host` brings a kept session back. A kept shell with nothing running
+in it is ended after a week.
 
 ## Install
 

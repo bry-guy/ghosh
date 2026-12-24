@@ -53,6 +53,7 @@ type HelloMsg struct {
 	Seq        uint64 `json:"seq,omitempty"`     // next seq wanted
 	Client     string `json:"client,omitempty"`  // the same for every connection of a window
 	Again      bool   `json:"again,omitempty"`   // reconnecting, not opening
+	NoGuess    bool   `json:"noguess,omitempty"` // only the program's own hints
 	Cols, Rows int
 	Cmd        []string `json:"cmd,omitempty"`
 	Env        []string `json:"env,omitempty"`

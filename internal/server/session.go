@@ -78,6 +78,7 @@ type Session struct {
 
 	// synth makes hints while the program in the foreground sends none.
 	synth     *synth.Synth
+	noGuess   bool // the user doesn't want them
 	lastInput time.Time
 	native    int // process group that sends its own hints; 0 for none
 
@@ -209,6 +210,11 @@ func (s *Session) look() (v synth.Verdict) {
 		return synth.None
 	}
 	if s.screen.Held() || s.isNative() {
+		return synth.None
+	}
+	if s.noGuess {
+		s.synth.Forget()
+		s.unhint()
 		return synth.None
 	}
 	h, v := s.synth.Look(time.Now())
@@ -412,7 +418,7 @@ func (s *Session) Serve(conn io.ReadWriteCloser, h wire.HelloMsg) error {
 		s.mu.Unlock()
 		return errors.Join(errTaken, wire.WriteJSON(conn, wire.Welcome, wire.WelcomeMsg{Err: errTaken.Error(), Taken: true}))
 	}
-	s.owner = h.Client
+	s.owner, s.noGuess = h.Client, h.NoGuess
 	s.mu.Unlock()
 	s.resize(h.Cols, h.Rows)
 

@@ -32,6 +32,7 @@ type Config struct {
 	Session   string // resume this one
 	Cmd, Env  []string
 	NoPredict bool
+	NoGuess   bool // predict only where the program sends hints
 	// Ready is called once, when first connected.
 	Ready func(session string)
 	// Fatal reports whether an error from Dial is no use trying again after.
@@ -179,7 +180,7 @@ func Run(cfg Config) (int, error) {
 }
 
 func (c *client) hello() wire.HelloMsg {
-	return wire.HelloMsg{V: wire.Version, Session: c.session, Seq: c.seq, Client: c.id, Again: c.gen > 0, Cols: c.Size.Cols, Rows: c.Size.Rows, Cmd: c.Cmd, Env: c.Env}
+	return wire.HelloMsg{V: wire.Version, Session: c.session, Seq: c.seq, Client: c.id, Again: c.gen > 0, NoGuess: c.NoGuess, Cols: c.Size.Cols, Rows: c.Size.Rows, Cmd: c.Cmd, Env: c.Env}
 }
 
 // connect dials and says hello. It doesn't touch the client's state, so it

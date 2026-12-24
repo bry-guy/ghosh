@@ -105,6 +105,16 @@ t = Term("--resume", *where); t.until(b"beforeclose")
 a.until(b"another window"); _, st = os.waitpid(a.pid, 0); ok("a second window takes over, and the first says so")
 t.out = b""; t.send("echo st''ill\r"); t.until(b"still\r\n"); ok("and keeps it")
 
+for guess in "yes", "no":  # only typing that is drawn here shows while offline
+    with open(work + "/.ghossh", "w") as f: f.write(f"Host {where[-1]}\n  Guess {guess}\n")
+    b = Term(*where, "bash", "--norc"); b.until(b"$ "); b.read(0.5); b.out = b""
+    open(down, "w").close(); os.kill(b.ssh_pid(), signal.SIGKILL); b.read(0.3)
+    for c in "QZX": b.send(c); b.read(0.05)
+    b.read(0.3); shown = all(c in b.out for c in (b"Q", b"Z", b"X")); some = any(c in b.out for c in (b"Q", b"Z", b"X"))
+    assert (shown if guess == "yes" else not some), (guess, b.out)
+    os.remove(down); b.until(b"QZX" if guess == "no" else b""); b.read(1.5); close(b)
+os.remove(work + "/.ghossh"); ok("Guess no: bash isn't guessed at")
+
 b = Term(*where, "sleep 98761"); b.read(1); assert running("sleep 98761")
 close(b); time.sleep(0.5); assert not running("sleep 98761"); ok("closing the window ends the program")
 b = Term(*where, "sleep 98762"); b.read(1)

@@ -35,4 +35,20 @@ Host * !never
 			t.Errorf("%q for %s: keep %v, error %v", c.text, c.host, s.keep, err)
 		}
 	}
+	for _, c := range []struct {
+		text        string
+		noGuess, ok bool
+	}{
+		{"", false, true},
+		{"Guess no", true, true},
+		{"Host h\nGuess no\nOnWindowClose keep\nHost *\nGuess yes", true, true},
+		{"Host other\nGuess no\nHost *\nOnWindowClose keep", false, true},
+		{"Guess maybe", false, false},
+		{"Guess", false, false},
+	} {
+		s, err := parseConfig(c.text, "h")
+		if (err == nil) != c.ok || s.noGuess != c.noGuess {
+			t.Errorf("%q: noGuess %v, error %v", c.text, s.noGuess, err)
+		}
+	}
 }

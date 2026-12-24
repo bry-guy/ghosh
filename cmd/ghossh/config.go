@@ -12,7 +12,8 @@ import (
 
 // settings are what ~/.ghossh can set.
 type settings struct {
-	keep bool // OnWindowClose keep
+	keep    bool // OnWindowClose keep
+	noGuess bool // Guess no
 }
 
 // configure reads ~/.ghossh, if there is one, for a host as the user typed it.
@@ -36,13 +37,13 @@ func configure(host string) (settings, error) {
 }
 
 // parseConfig reads the format of ssh_config: settings under Host lines, of
-// which the first that matches counts. Mistakes under other hosts are errors
+// which the first that matches counts, for each setting. Mistakes under other hosts are errors
 // too.
 func parseConfig(text, host string) (s settings, err error) {
 	if i := strings.LastIndexByte(host, '@'); i >= 0 {
 		host = host[i+1:]
 	}
-	applies, set := true, false
+	applies, keepSet, guessSet := true, false, false
 	for i, line := range strings.Split(text, "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		f := strings.Fields(strings.Replace(line, "=", " ", 1))
@@ -64,8 +65,15 @@ func parseConfig(text, host string) (s settings, err error) {
 			if len(f) != 2 || f[1] != "end" && f[1] != "keep" {
 				return fail("OnWindowClose is end or keep")
 			}
-			if applies && !set {
-				s.keep, set = f[1] == "keep", true
+			if applies && !keepSet {
+				s.keep, keepSet = f[1] == "keep", true
+			}
+		case "guess":
+			if len(f) != 2 || f[1] != "yes" && f[1] != "no" {
+				return fail("Guess is yes or no")
+			}
+			if applies && !guessSet {
+				s.noGuess, guessSet = f[1] == "no", true
 			}
 		default:
 			return fail("unknown setting %q", f[0])

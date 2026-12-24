@@ -40,7 +40,8 @@ const usage = `ghossh is ssh with typing that feels local, and sessions that sur
   ghossh --local [command]                     try it on this machine, with --lag 200ms
 
 Closing the window ends the session, as with ssh; losing the network doesn't.
-With "OnWindowClose keep" in ~/.ghossh, only the program itself ends it. While the
+With "OnWindowClose keep" in ~/.ghossh, only the program itself ends it. With
+"Guess no", only programs that send hints get instant typing. While the
 host can't be reached, Enter ~ . gives up. What isn't a terminal session
 (pipes, -N, -W, a host that can't run ghossh) is left to ssh.
 
@@ -150,7 +151,7 @@ func run() (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	cfg.Keep = set.keep
+	cfg.Keep, cfg.NoGuess = set.keep, set.noGuess
 	cfg.Dial = host.Dial
 	cfg.Fatal = func(err error) bool { return errors.Is(err, sshlink.ErrAuth) }
 	id := cfg.Session

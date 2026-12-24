@@ -22,6 +22,10 @@ const (
 
 var ops = leh.DefaultOps
 
+// commands are characters that agents take for a command when they come first:
+// "?" for help, "!" for a shell. At the start they are left to the program.
+const commands = "?!/@#&"
+
 type Synth struct {
 	screen *vt.Screen
 	engine predict.Engine
@@ -165,6 +169,9 @@ func cells(gs []predict.Glyph) int {
 func (s *Synth) hint(f predict.Field) (leh.Hint, Verdict) {
 	b, a := cells(f.Left), cells(f.Right)
 	h := leh.Hint{N: s.engine.Handled(), HasN: true, Before: b, After: a, Ops: ops, Caret: s.caret()}
+	if b == 0 && !IsShell(s.program()) {
+		h.Not = commands
+	}
 	h.Room = a + s.blank(s.x+b+a, b+a == 0) - margin
 	if h.Room <= a {
 		return leh.Hint{}, Wrong

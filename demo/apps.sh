@@ -31,5 +31,5 @@ case $1 in
     mkdir -p "$home/.codex"
     printf '[projects."%s"]\ntrust_level = "trusted"\n' "$PWD" > "$home/.codex/config.toml"
     printf '{"OPENAI_API_KEY":"sk-fake"}' > "$home/.codex/auth.json"
-    HOME=$home CODEX_HOME=$home/.codex exec "$bin/codex" ;;
+    HOME=$home CODEX_HOME=$home/.codex exec "$bin/codex" --no-daemon ;;
 esac

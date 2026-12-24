@@ -46,6 +46,32 @@ func TestSynth(t *testing.T) {
 	step("", "", Wrong, 0, 0, 0)
 }
 
+func TestCommandsComeFirst(t *testing.T) {
+	for _, c := range []struct {
+		program, prompt string
+		first, later    string
+	}{
+		{"claude", "❯ ", commands, ""},
+		{"bash", "$ ", "", ""},
+	} {
+		screen, err := vt.New(40, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer screen.Close()
+		s := New(screen, OpenPrompts(""), func() string { return c.program })
+		screen.Write([]byte(c.prompt))
+		if h, v := s.Look(time.Now()); v != Hint || h.Not != c.first {
+			t.Errorf("%s, empty: %v %q, want %q", c.program, v, h.Not, c.first)
+		}
+		s.Input([]byte("a"))
+		screen.Write([]byte("a"))
+		if h, v := s.Look(time.Now()); v != Hint || h.Not != c.later {
+			t.Errorf("%s, after a: %v %q, want %q", c.program, v, h.Not, c.later)
+		}
+	}
+}
+
 func TestKnownPrompts(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "state", "prompts")
 	first := func(program, out string) Verdict {
