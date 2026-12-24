@@ -1,6 +1,6 @@
 # Local Echo Hints
 
-`OSC 7600`, draft, revision 0.2
+`OSC 7600`, draft, revision 0.3
 
 Over a slow link, each key waits a round trip before it shows. The terminal
 could draw it at once, but it doesn't know:
@@ -192,8 +192,14 @@ uses the input that part had delivered when the frame was written. Any other
 terminal draws nothing until a hint matches, or arrives after no key has been
 sent for a second and a round trip.
 
+A key the program ignores gives no new frame, so nothing would take its
+prediction back. A terminal MUST drop keys that no hint has accounted for within
+a time it chooses. A second and a round trip is enough; a part on the program's
+side can leave out the round trip.
+
 This is a guess, and can be wrong for repeated characters. Programs that can
-count SHOULD count.
+count SHOULD count. If counting would take much code, leaving out `n` is a fair
+choice: the main cost is that an ignored key shows for longer.
 
 ### 4.5 When a hint ends
 

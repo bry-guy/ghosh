@@ -22,6 +22,7 @@ const (
 	Welcome Type = 'W' // JSON WelcomeMsg, first
 	Output  Type = 'O' // u64 seq, u64 delivered, bytes
 	Hint    Type = 'L' // u64 seq, u64 delivered, body; "" ends hints
+	Settled Type = 'S' // u64 seq, u64 delivered: that input has had its effect
 	Exit    Type = 'X' // u64 seq, u64 delivered, JSON ExitMsg
 
 	// Either way: connections to the clipboard socket. u32 id, then bytes.

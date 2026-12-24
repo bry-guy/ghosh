@@ -345,7 +345,7 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 	out := c.over.erase(nil)
 	for _, f := range group {
 		switch t := f.typ &^ wire.More; t {
-		case wire.Output, wire.Hint, wire.Exit:
+		case wire.Output, wire.Hint, wire.Settled, wire.Exit:
 			seq, delivered, b, err := wire.Event(f.b)
 			if err != nil {
 				return 1, false, err
@@ -358,6 +358,8 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 				out = append(out, b...)
 			case wire.Hint:
 				c.hint(string(b), delivered)
+			case wire.Settled:
+				c.over.handled(delivered)
 			case wire.Exit:
 				var x wire.ExitMsg
 				_ = json.Unmarshal(b, &x)

@@ -55,6 +55,15 @@ func (o *overlay) off() {
 	}
 }
 
+// handled says that no more frames will come for input before an offset.
+func (o *overlay) handled(to uint64) {
+	if w := o.waiting; w == nil {
+		o.engine.Settle(to)
+	} else if !w.hint.HasN {
+		w.hint.N, w.hint.HasN = to, true
+	}
+}
+
 // settle is called when the output so far can be shown. It starts the hint
 // that came with it, or ends the last one if its row has changed.
 func (o *overlay) settle() {

@@ -80,7 +80,8 @@ type Session struct {
 	synth     *synth.Synth
 	noGuess   bool // the user doesn't want them
 	lastInput time.Time
-	native    int // process group that sends its own hints; 0 for none
+	native    int  // process group that sends its own hints; 0 for none
+	uncounted bool // and its last hint had no count
 
 	marked bool
 	mark   uint64 // client bytes accepted before the reply to "?"
@@ -302,6 +303,8 @@ const (
 	settleTime = time.Second
 	holdTime   = 8 * time.Millisecond
 	waitTime   = 40 * time.Millisecond
+
+	ignoredTime = 500 * time.Millisecond
 )
 
 func (s *Session) wake() {
@@ -326,7 +329,7 @@ func (s *Session) osc(body string) {
 	}
 	s.hold = time.Time{}
 	s.hinted = kind == leh.KindHint
-	s.fresh = s.hinted
+	s.fresh, s.uncounted = s.hinted, false
 	switch kind {
 	case leh.KindAsk:
 		s.items = append(s.items, input{[]byte(leh.Reply), true})
@@ -347,7 +350,18 @@ func (s *Session) osc(body string) {
 				h.N, h.HasN = 0, false // the count is off; don't trust it
 			}
 		}
+		s.uncounted = !h.HasN
 		s.add(wire.Hint, []byte(h.String()))
+	}
+}
+
+// ignored settles input that a program without a count gave no frame for. The
+// time is long, because a busy program's typing would vanish and come back.
+func (s *Session) ignored() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.done && s.native != 0 && s.uncounted && time.Since(s.lastInput) >= ignoredTime {
+		s.add(wire.Settled, nil)
 	}
 }
 
@@ -377,6 +391,9 @@ func (s *Session) writePty() {
 		if !in.ours {
 			s.mu.Lock()
 			s.delivered += uint64(len(in.b))
+			if s.native != 0 && s.uncounted {
+				time.AfterFunc(ignoredTime+10*time.Millisecond, s.ignored)
+			}
 			s.mu.Unlock()
 		}
 	}

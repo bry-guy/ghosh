@@ -58,3 +58,16 @@ func TestBackWhenTheCursorIs(t *testing.T) {
 		t.Errorf("not drawn: %q", got)
 	}
 }
+
+// A key that the program ignores: no frame comes for it.
+func TestIgnoredKey(t *testing.T) {
+	o := hinted(t, "b=2:w=30")
+	if got := typed(o, "?"); !strings.Contains(got, "?") {
+		t.Fatalf("not drawn: %q", got)
+	}
+	o.erase(nil)
+	o.handled(1)
+	if got := typed(o, "Q"); strings.Contains(got, "?") || !strings.Contains(got, "Q") {
+		t.Errorf("after it was handled: %q", got)
+	}
+}

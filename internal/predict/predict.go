@@ -95,6 +95,15 @@ func (e *Engine) Hint(h leh.Hint, style string, f Field, delivered uint64) {
 	e.live, e.hint, e.style, e.base = true, h, style, f
 }
 
+// Settle says that input before an offset has had whatever effect it will. It
+// matters to a hint without a count: a key the program ignores gives no frame
+// that would tell.
+func (e *Engine) Settle(to uint64) {
+	if !e.hint.HasN {
+		e.drop(to)
+	}
+}
+
 // match finds how much input gives field f from the last one (spec 4.4).
 func (e *Engine) match(f Field) (uint64, bool) {
 	if !e.live {
