@@ -47,8 +47,8 @@ class Term:
             self.read(0.1)
     def send(self, s): os.write(self.fd, s.encode())
     def ssh_pid(self):
-        kids = subprocess.run(["ps", "-o", "pid=,args=", "--ppid", str(self.pid)], capture_output=True, text=True).stdout
-        return int(re.search(r"(\d+) \S*ssh ", kids).group(1))
+        all = subprocess.run(["ps", "-axo", "pid=,ppid=,args="], capture_output=True, text=True).stdout
+        return int(re.search(rf"(\d+) +{self.pid} \S*ssh ", all).group(1))
 
 def ok(name, extra=""): print("ok  ", name, extra)
 

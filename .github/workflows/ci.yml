@@ -1,0 +1,34 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - uses: actions/cache@v4
+        with:
+          path: .cache/libghostty
+          key: libghostty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/libghostty.sh') }}
+      - run: mise run libghostty
+      - run: mise run build
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: cd sdk/js && node --test
+      - run: bin/leh node sdk/js/example.js
+      - run: bin/lagbench -edit -rtt 150ms -app bash -- bash --norc
+      - run: demo/password_test.py
+      - run: demo/bulk_test.py 200000
+      - name: Over a real sshd
+        run: . demo/sshd.sh && demo/ssh_test.py -F "$d/cfg" bench

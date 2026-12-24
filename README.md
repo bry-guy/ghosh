@@ -47,6 +47,9 @@ percentile in ms:
 | Claude Code | no | 153 / 155 | 0 / 142 | 202 / 244 | 0 / 0 | 153 / 155 |
 | Codex | no | 154 / 156 | 0 / 119 | 203 / 242 | 0 / 1 | 154 / 156 |
 
+Without their hints, through the same ghosh on the 150 ms link, Neovim gets 87%, pi
+94% and Emacs 0%.
+
 With ssh the two are the same. ghosh hides the round trip but can't shorten it: here
 it is within 3 ms of ssh's. Over the internet (Seattle to Virginia, bash): ssh 64 / 65,
 ghosh draw 0 / 0, ghosh round trip 65 / 66. Other links, method and limits: [demo](demo/README.md).

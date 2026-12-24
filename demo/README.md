@@ -27,6 +27,20 @@ Limits:
   Claude Code, Codex and agy. At any other prompt the first keys wait for a round
   trip, once.
 
+## With and without hints
+
+The same programs through ghosh. Without hints it has to guess, as it does for
+bash. Keys drawn within 16 ms, typing:
+
+| Program | Link | without | with |
+|---|---|---:|---:|
+| Emacs | 150 ms | 0% | 100% |
+| Emacs | 400 ms, 5% loss | 0% | 100% |
+| Neovim | 150 ms | 87% | 100% |
+| Neovim | 400 ms, 5% loss | 75% | 100% |
+| pi | 150 ms | 94% | 100% |
+| pi | 400 ms, 5% loss | 81% | 100% |
+
 ## Over the internet
 
 `demo/real.sh` from Seattle to an Oracle Cloud VM in Virginia (arm64), over

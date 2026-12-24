@@ -253,6 +253,16 @@ positions.
 3. **Submit.** Enter in a chat box often clears the field; a `submit clears` op
    would allow typing ahead.
 
+## 8. Related work
+
+- [mosh](https://mosh.org) introduced prediction by guessing, with no help from
+  programs.
+- [pi-editor-hints](https://github.com/sacheendra/pi-editor-hints) (OSC 7502)
+  has the same idea for one program, pi: it sends the caret, the text around it
+  and a count of keys, and the terminal knows how pi's editor behaves. This
+  protocol describes the behavior instead, so the terminal needs to know nothing
+  about the program, and the text stays on the screen.
+
 ## Appendix: a minimal sender
 
     at start:       write "\e]7600;?\e\\"
