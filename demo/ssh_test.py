@@ -2,11 +2,12 @@
 """End-to-end check of `ghosh host` against an sshd: install, type, lose the
 connection, keep typing, resume, clipboard socket, exit code, reattach.
 
-Usage: demo/ssh_test.py [ssh options] <host>"""
+Usage: [GHOSH=binary] [FORWARD=127.0.0.1:22] demo/ssh_test.py [ssh options] <host>
+FORWARD is something that speaks first on a host that is another machine."""
 import fcntl, os, pty, re, select, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ghosh, where = root + "/bin/ghosh", sys.argv[1:]
+ghosh, where = os.environ.get("GHOSH", root + "/bin/ghosh"), sys.argv[1:]
 
 # ssh, except while the "down" file exists.
 work = tempfile.mkdtemp()
@@ -52,7 +53,7 @@ class Term:
 def ok(name, extra=""): print("ok  ", name, extra)
 
 t0 = time.time()
-t = Term("-L", "28123:127.0.0.1:28124", *where, "bash", "--norc")
+t = Term("-L", "28123:" + os.environ.get("FORWARD", "127.0.0.1:28124"), *where, "bash", "--norc")
 t.until(b"$ "); ok("connected", f"{time.time()-t0:.2f}s")
 for c in "echo o''ne\r": t.send(c); t.read(0.03)
 t.until(b"one\r\n"); ok("typing")
@@ -62,8 +63,11 @@ t.until(b"b'clip:hi'"); ok("clipboard socket"); t.read(0.5)
 
 t.out = b""
 srv2 = socket.socket(); srv2.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv2.bind(("127.0.0.1", 28124)); srv2.listen()
+def greet():
+    while True: c, _ = srv2.accept(); c.sendall(b"hi"); c.close()
+threading.Thread(target=greet, daemon=True).start()
 def forwarded():
-    c = socket.create_connection(("127.0.0.1", 28123), 3); s, _ = srv2.accept(); s.sendall(b"hi"); got = c.recv(2); c.close(); s.close(); return got == b"hi"
+    with socket.create_connection(("127.0.0.1", 28123), 3) as c: return len(c.recv(2)) == 2
 assert forwarded(); ok("port forwarding")
 open(down, "w").close()
 os.kill(t.ssh_pid(), signal.SIGKILL)

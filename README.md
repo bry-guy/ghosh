@@ -48,7 +48,8 @@ percentile in ms:
 | Codex | no | 154 / 156 | 0 / 119 | 203 / 242 | 0 / 1 | 154 / 156 |
 
 With ssh the two are the same. ghosh hides the round trip but can't shorten it: here
-it is within 3 ms of ssh's. Other links, method and limits: [demo](demo/README.md).
+it is within 3 ms of ssh's. Over the internet (Seattle to Virginia, bash): ssh 64 / 65,
+ghosh draw 0 / 0, ghosh round trip 65 / 66. Other links, method and limits: [demo](demo/README.md).
 
 ## Compared with ssh
 

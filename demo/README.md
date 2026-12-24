@@ -19,13 +19,26 @@ output is back. Three runs for each case.
 
 Limits:
 
-- The link is a relay on one machine. For ssh and ghosh (TCP) a lost packet is a
+- The link in the tables is a relay on one machine. For ssh and ghosh (TCP) a lost packet is a
   stall; for mosh (UDP) it is really lost.
 - Your terminal's own drawing time comes on top, the same for all three.
 - Programs run side by side; a few percent is noise.
 - "Hints: no" programs are unmodified. ghosh knows the prompts of common shells,
   Claude Code, Codex and agy. At any other prompt the first keys wait for a round
   trip, once.
+
+## Over the internet
+
+`demo/real.sh` from Seattle to an Oracle Cloud VM in Virginia (arm64), over
+Tailscale. bash, 41 keys, three runs, median / p95 in ms:
+
+| | Draw | Round trip |
+|---|---:|---:|
+| ssh | 64 / 65 | 64 / 65 |
+| ghosh | 0 / 0 | 65 / 66 |
+
+mosh isn't in it: its UDP ports are closed there. `demo/ssh_test.py` passes over the
+same link.
 
 ## Results
 
