@@ -80,10 +80,11 @@ is ended after a week.
 
 ## Install
 
-Put the files from `dist/` in one directory on your `PATH`, with the one for your
-system named `ghosh`. The others are what it copies to hosts.
+    mise use -g github:bry-guy/ghosh
 
-    mise install && mise x -- scripts/release.sh
+or unpack a [release](https://github.com/bry-guy/ghosh/releases) into a directory on
+your `PATH`. Keep its files together: `ghosh` is for your system, the others are
+what it copies to hosts. To build them: `mise install && mise x -- scripts/release.sh`.
 
 ## Add hints to a program
 
