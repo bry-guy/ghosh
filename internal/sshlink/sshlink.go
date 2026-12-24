@@ -233,7 +233,7 @@ func (h *Host) install(r *bufio.Reader, w io.Writer) error {
 	}
 	bin, err := os.ReadFile(binaryFor(f[0], arch[f[1]]))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ghosh: %v\n", err)
+		fmt.Fprintf(os.Stderr, "ghosh: no build for the host's system, so this is plain ssh: %v\n", err)
 		_, _ = io.WriteString(w, "0\n")
 		return ErrUnsupported
 	}
@@ -260,5 +260,12 @@ func binaryFor(goos, arch string) string {
 	if p, err := filepath.EvalSymlinks(self); err == nil {
 		self = p
 	}
-	return fmt.Sprintf("%s-%s-%s", self, goos, arch)
+	return sibling(self, goos, arch)
+}
+
+// sibling is where the build for another system is. This one may still have
+// the name it was released under.
+func sibling(self, goos, arch string) string {
+	self = strings.TrimSuffix(self, "-"+runtime.GOOS+"-"+runtime.GOARCH)
+	return self + "-" + goos + "-" + arch
 }

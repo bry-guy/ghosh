@@ -120,8 +120,8 @@ func run() (int, error) {
 		return 255, err
 	}
 	host := &sshlink.Host{SSH: ssh, Args: sshlink.Parse(args)}
-	plain := func() (int, error) {
-		return 255, syscall.Exec(ssh, append([]string{"ssh"}, args...), os.Environ())
+	plain := func(opts ...string) (int, error) {
+		return 255, syscall.Exec(ssh, append(append([]string{"ssh"}, opts...), args...), os.Environ())
 	}
 	switch {
 	case *list:
@@ -158,7 +158,7 @@ func run() (int, error) {
 	code, err := attach(cfg)
 	switch {
 	case errors.Is(err, sshlink.ErrUnsupported) && !*resume:
-		return plain()
+		return plain("-t") // a command gets a terminal from ghosh, but not from ssh
 	case errors.Is(err, sshlink.ErrAuth):
 		// Start over: reading the terminal can't be stopped in this process,
 		// and ssh is about to ask for a password.

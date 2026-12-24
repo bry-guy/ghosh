@@ -37,7 +37,7 @@ if host 'command -v mosh-server' > /dev/null; then
   tools="ssh mosh-off ghosh-off mosh ghosh"
   mosh-client -c > /dev/null 2>&1 || with="mise x conda:mosh@1.4.0 --"
 fi
-"$ghosh" -F "$d/cfg" bench true < /dev/null # installs, so that no run waits for it
+"$ghosh" --list -F "$d/cfg" bench > /dev/null # installs, so that no run waits for it; stops here if it can't
 for app in "bash --norc" "nvim --clean -n --cmd 'set rtp+=/tmp/ghosh-bench/nvim'"; do
   host "command -v ${app%% *}" > /dev/null || { echo "(no ${app%% *} on the host)"; continue; }
   setup=; [ "${app%% *}" = bash ] || setup=i
