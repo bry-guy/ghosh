@@ -16,5 +16,5 @@ fi
 git -C "$src" fetch -q --depth 1 origin "$REV"
 git -C "$src" checkout -q FETCH_HEAD
 cd "$src"
-zig build -Demit-lib-vt -Demit-xcframework=false -Doptimize=ReleaseFast ${target:+-Dtarget=$target} --prefix "$out"
+zig build -Demit-lib-vt -Demit-xcframework=false -Doptimize=ReleaseFast -Dcpu=baseline ${target:+-Dtarget=$target} --prefix "$out"
 echo "$REV" > "$out/REV"
