@@ -285,6 +285,13 @@ func (s *Session) secret() bool {
 	return err == nil && t.Lflag&unix.ECHO == 0 && t.Lflag&unix.ICANON != 0
 }
 
+// LineMode says that the terminal collects and echoes lines by itself: no
+// program such as an editor, or ssh, has taken over its input.
+func LineMode(tty *os.File) bool {
+	t, err := getTermios(int(tty.Fd()))
+	return err == nil && t.Lflag&unix.ICANON != 0
+}
+
 const (
 	settleTime = time.Second
 	holdTime   = 8 * time.Millisecond

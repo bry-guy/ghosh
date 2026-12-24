@@ -155,11 +155,14 @@ func main() {
 	check(err)
 	u := &user{screen: screen}
 
-	stop := func() {}
+	stop, started := func() {}, func() bool { return true }
 	if *via != "" {
 		tty, end, err := startVia(*via, link, host, strings.Join(flag.Args(), " "), *cols, *rows)
 		check(err)
 		stop = end
+		if *via != "local" {
+			started = func() bool { return !server.LineMode(tty) }
+		}
 		go func() { _, _ = io.Copy(tty, in) }()
 		go func() { _, _ = io.Copy(u, tty) }()
 	} else {
@@ -186,6 +189,11 @@ func main() {
 	}
 
 	u.quiet(*ready, 30*time.Second)
+	if !started() { // the terminal itself would echo the keys, at once
+		stop()
+		fmt.Fprintf(os.Stderr, "lagbench: %s %s: it didn't start; the screen says:\n%s\n", *app, *via, strings.TrimSpace(u.screen.Text()))
+		os.Exit(1)
+	}
 	if *setup != "" {
 		send(*setup)
 		time.Sleep(link.RTT + time.Second)
