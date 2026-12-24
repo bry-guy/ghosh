@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 // Glyph is one character on screen.

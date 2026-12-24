@@ -3,7 +3,7 @@ package predict
 import (
 	"testing"
 
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 func field(left, right string, room int) Field {

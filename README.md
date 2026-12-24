@@ -1,11 +1,11 @@
-# ghosh
+# ghossh
 
 ssh, but typing shows at once and sessions survive the network.
 
-    ghosh host                same options and config as ssh
-    ghosh host claude
-    ghosh --resume host       back to a session that is still running
-    ghosh --local --lag 200ms nvim      see it without a host
+    ghossh host                same options and config as ssh
+    ghossh host claude
+    ghossh --resume host       back to a session that is still running
+    ghossh --local --lag 200ms nvim      see it without a host
 
 **Why.** Over ssh every key waits for a round trip. mosh hides that by guessing
 what the program will draw. The program doesn't have to be guessed at: it knows
@@ -14,15 +14,15 @@ things:
 
 - **[Local Echo Hints](spec/local-echo-hints.md)**, a small terminal standard:
   one escape sequence per frame with which a program tells the terminal what
-  typing will do. It doesn't depend on ghosh.
-- **ghosh**, which uses it. For programs that don't send hints, ghosh's server
+  typing will do. It doesn't depend on ghossh.
+- **ghossh**, which uses it. For programs that don't send hints, ghossh's server
   watches them from beside, without lag, and writes the hints itself.
 
 ## Does it work?
 
 Share of typed keys on screen within 16 ms (one frame), over simulated links:
 
-| | Link | ssh | mosh | ghosh |
+| | Link | ssh | mosh | ghossh |
 |---|---|---:|---:|---:|
 | Send hints: Neovim, Emacs, pi, a JavaScript example | 50 ms | 0% | 58–96% | 100% |
 |  | 150 ms | 0% | 91–92% | 100% |
@@ -36,7 +36,7 @@ is until the character is on your screen; **round trip** is until the program's
 own output is back, measured with prediction off. On the 150 ms link, median / 95th
 percentile in ms:
 
-| Program | Hints | ssh, both | mosh draw | mosh round trip | ghosh draw | ghosh round trip |
+| Program | Hints | ssh, both | mosh draw | mosh round trip | ghossh draw | ghossh round trip |
 |---|---|---:|---:|---:|---:|---:|
 | Emacs | yes | 152 / 153 | 0 / 108 | 192 / 240 | 0 / 0 | 152 / 156 |
 | JavaScript example | yes | 152 / 152 | 0 / 117 | 198 / 236 | 0 / 0 | 152 / 154 |
@@ -47,43 +47,43 @@ percentile in ms:
 | Claude Code | no | 153 / 155 | 0 / 142 | 202 / 244 | 0 / 0 | 153 / 155 |
 | Codex | no | 154 / 156 | 0 / 119 | 203 / 242 | 0 / 1 | 154 / 156 |
 
-Without their hints, through the same ghosh on the 150 ms link, Neovim gets 87%, pi
+Without their hints, through the same ghossh on the 150 ms link, Neovim gets 87%, pi
 94% and Emacs 0%.
 
-With ssh the two are the same. ghosh hides the round trip but can't shorten it: here
+With ssh the two are the same. ghossh hides the round trip but can't shorten it: here
 it is within 3 ms of ssh's. Over the internet (Seattle to Virginia, bash): ssh 64 / 65,
-ghosh draw 0 / 0, ghosh round trip 65 / 66. Other links, method and limits: [demo](demo/README.md).
+ghossh draw 0 / 0, ghossh round trip 65 / 66. Other links, method and limits: [demo](demo/README.md).
 
 ## Compared with ssh
 
 It runs your own `ssh`, so keys, config, agents, jump hosts and port forwarding
 work, and it needs no open port and no setup: it copies itself to
-`~/.cache/ghosh` on the host the first time.
+`~/.cache/ghossh` on the host the first time.
 
 - Lose the network, change it, or sleep: keep typing, it reconnects.
 - Your terminal gets the program's own output, so scrollback, images and links
   work. mosh replaces them with its own drawing.
 - Remote clipboard and `xdg-open` reach your machine if
   [orangeade](https://github.com/bry-guy/orangeade) is on the host.
-- Pipes, scripts, `-N`, `-W`, and hosts that can't run ghosh go to plain ssh.
+- Pipes, scripts, `-N`, `-W`, and hosts that can't run ghossh go to plain ssh.
   `scp`, `rsync` and `git` keep using ssh themselves.
 
 Closing the window ends the session, as with ssh. To have only the program itself
-end it on some hosts, use `~/.ghosh` on your machine. It is written like
+end it on some hosts, use `~/.ghossh` on your machine. It is written like
 `~/.ssh/config`, and the first match counts:
 
     Host devbox *.agents
       OnWindowClose keep
 
-`ghosh --resume host` then brings it back. A kept shell with nothing running in it
+`ghossh --resume host` then brings it back. A kept shell with nothing running in it
 is ended after a week.
 
 ## Install
 
-    mise use -g github:bry-guy/ghosh
+    mise use -g github:bry-guy/ghossh
 
-or unpack a [release](https://github.com/bry-guy/ghosh/releases) into a directory on
-your `PATH`. Keep its files together: `ghosh` is for your system, the others are
+or unpack a [release](https://github.com/bry-guy/ghossh/releases) into a directory on
+your `PATH`. Keep its files together: `ghossh` is for your system, the others are
 what it copies to hosts. To build them: `mise install && mise x -- scripts/release.sh`.
 
 ## Add hints to a program

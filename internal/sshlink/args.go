@@ -17,7 +17,7 @@ type Args struct {
 
 const (
 	withValue = "BbcDEeFIiJLlmOopPQRSWw" // ssh's options that take a value
-	plainOnly = "fGMNnOQsTVW"            // and the ones ghosh has no part in
+	plainOnly = "fGMNnOQsTVW"            // and the ones ghossh has no part in
 )
 
 // Parse reads a command line as ssh does: options may also follow the host.
@@ -56,7 +56,7 @@ func Parse(args []string) Args {
 			}
 		}
 		n = min(n, len(args))
-		if !tty { // -t is what ghosh always does
+		if !tty { // -t is what ghossh always does
 			a.Options = append(a.Options, args[:n]...)
 		}
 		args = args[n:]

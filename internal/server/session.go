@@ -18,10 +18,10 @@ import (
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
-	"github.com/bry-guy/ghosh/internal/synth"
-	"github.com/bry-guy/ghosh/internal/vt"
-	"github.com/bry-guy/ghosh/internal/wire"
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/internal/synth"
+	"github.com/bry-guy/ghossh/internal/vt"
+	"github.com/bry-guy/ghossh/internal/wire"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 const (
@@ -276,7 +276,7 @@ func promptsFile() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".local", "state", "ghosh", "prompts")
+	return filepath.Join(home, ".local", "state", "ghossh", "prompts")
 }
 
 // secret reports whether the program reads a line without showing it.

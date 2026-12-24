@@ -10,18 +10,18 @@ import (
 	"strings"
 )
 
-// settings are what ~/.ghosh can set.
+// settings are what ~/.ghossh can set.
 type settings struct {
 	keep bool // OnWindowClose keep
 }
 
-// configure reads ~/.ghosh, if there is one, for a host as the user typed it.
+// configure reads ~/.ghossh, if there is one, for a host as the user typed it.
 func configure(host string) (settings, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return settings{}, nil
 	}
-	file := filepath.Join(home, ".ghosh")
+	file := filepath.Join(home, ".ghossh")
 	b, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return settings{}, nil

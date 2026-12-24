@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
       - run: scripts/release.sh && scripts/package.sh
-      - run: dist/ghosh-linux-amd64 --version
-      - run: gh release create "$GITHUB_REF_NAME" dist/ghosh_*.tar.gz dist/checksums.txt --verify-tag --title "$GITHUB_REF_NAME" --notes ""
+      - run: dist/ghossh-linux-amd64 --version
+      - run: gh release create "$GITHUB_REF_NAME" dist/ghossh_*.tar.gz dist/checksums.txt --verify-tag --title "$GITHUB_REF_NAME" --notes ""
         env:
           GH_TOKEN: ${{ github.token }}

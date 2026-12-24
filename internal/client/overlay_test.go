@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bry-guy/ghosh/internal/vt"
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/internal/vt"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 // hinted is an overlay on a screen that shows "> ab" with a hint at the end.

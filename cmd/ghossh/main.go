@@ -1,4 +1,4 @@
-// Command ghosh is ssh with typing that feels local.
+// Command ghossh is ssh with typing that feels local.
 package main
 
 import (
@@ -16,33 +16,33 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/bry-guy/ghosh/internal/client"
-	"github.com/bry-guy/ghosh/internal/clip"
-	"github.com/bry-guy/ghosh/internal/lag"
-	"github.com/bry-guy/ghosh/internal/server"
-	"github.com/bry-guy/ghosh/internal/sshlink"
-	"github.com/bry-guy/ghosh/internal/wire"
+	"github.com/bry-guy/ghossh/internal/client"
+	"github.com/bry-guy/ghossh/internal/clip"
+	"github.com/bry-guy/ghossh/internal/lag"
+	"github.com/bry-guy/ghossh/internal/server"
+	"github.com/bry-guy/ghossh/internal/sshlink"
+	"github.com/bry-guy/ghossh/internal/wire"
 )
 
 func main() {
 	code, err := run()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ghosh:", err)
+		fmt.Fprintln(os.Stderr, "ghossh:", err)
 	}
 	os.Exit(code)
 }
 
-const usage = `ghosh is ssh with typing that feels local, and sessions that survive the network.
+const usage = `ghossh is ssh with typing that feels local, and sessions that survive the network.
 
-  ghosh [ssh options] [user@]host [command]   as ssh
-  ghosh --resume host [id]                    go back to a session
-  ghosh --list host                           list sessions
-  ghosh --local [command]                     try it on this machine, with --lag 200ms
+  ghossh [ssh options] [user@]host [command]   as ssh
+  ghossh --resume host [id]                    go back to a session
+  ghossh --list host                           list sessions
+  ghossh --local [command]                     try it on this machine, with --lag 200ms
 
 Closing the window ends the session, as with ssh; losing the network doesn't.
-With "OnWindowClose keep" in ~/.ghosh, only the program itself ends it. While the
+With "OnWindowClose keep" in ~/.ghossh, only the program itself ends it. While the
 host can't be reached, Enter ~ . gives up. What isn't a terminal session
-(pipes, -N, -W, a host that can't run ghosh) is left to ssh.
+(pipes, -N, -W, a host that can't run ghossh) is left to ssh.
 
 `
 
@@ -68,7 +68,7 @@ func run() (int, error) {
 
 	var (
 		link      lag.Link
-		own       = flag.NewFlagSet("ghosh", flag.ContinueOnError)
+		own       = flag.NewFlagSet("ghossh", flag.ContinueOnError)
 		resume    = own.Bool("resume", false, "")
 		list      = own.Bool("list", false, "")
 		local     = own.Bool("local", false, "")
@@ -99,7 +99,7 @@ func run() (int, error) {
 	cfg := client.Config{NoPredict: *noPredict, Clip: clip.Dialer(), Env: environ()}
 	switch {
 	case *version:
-		fmt.Println("ghosh", sshlink.Build())
+		fmt.Println("ghossh", sshlink.Build())
 		return 0, nil
 	case *local:
 		if len(args) > 0 && args[0] == "--" {
@@ -158,12 +158,12 @@ func run() (int, error) {
 	code, err := attach(cfg)
 	switch {
 	case errors.Is(err, sshlink.ErrUnsupported) && !*resume:
-		return plain("-t") // a command gets a terminal from ghosh, but not from ssh
+		return plain("-t") // a command gets a terminal from ghossh, but not from ssh
 	case errors.Is(err, sshlink.ErrAuth):
 		// Start over: reading the terminal can't be stopped in this process,
 		// and ssh is about to ask for a password.
 		if self, e := os.Executable(); e == nil {
-			again := append([]string{"ghosh", "--resume"}, host.Options...)
+			again := append([]string{"ghossh", "--resume"}, host.Options...)
 			return 255, syscall.Exec(self, append(again, host.Host, id), os.Environ())
 		}
 	case errors.Is(err, sshlink.ErrSSH):

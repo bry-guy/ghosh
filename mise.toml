@@ -13,7 +13,7 @@ description = "Build the pinned libghostty-vt static library into .cache/"
 run = "scripts/libghostty.sh"
 
 [tasks.build]
-description = "Build bin/ghosh and bin/leh"
+description = "Build bin/ghossh and bin/leh"
 run = "go build -o bin/ ./cmd/..."
 
 [tasks.test]

@@ -25,7 +25,7 @@
     internal/server/    pty, session, replay
     internal/client/    terminal, overlay, and the check behind `leh`
     internal/sshlink/   ssh's command line, and installing on the host
-    cmd/                ghosh, leh, lagbench
+    cmd/                ghossh, leh, lagbench
     demo/               measurements and end-to-end tests
 
 ## Left to do
@@ -37,6 +37,6 @@
 5. Shell suggestions (fish, zsh-autosuggestions): no prediction while one shows.
 6. Emacs: on a themed background the first character of an empty row has the
    terminal's default colors.
-7. Inside tmux: tmux drops hints, so ghosh guesses, and the first keys at a new
+7. Inside tmux: tmux drops hints, so ghossh guesses, and the first keys at a new
    kind of prompt wait for a round trip.
 8. A large clipboard image shares the connection with keys.

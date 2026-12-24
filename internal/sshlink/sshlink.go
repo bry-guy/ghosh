@@ -1,4 +1,4 @@
-// Package sshlink reaches a ghosh server through the user's own ssh.
+// Package sshlink reaches a ghossh server through the user's own ssh.
 package sshlink
 
 import (
@@ -18,12 +18,12 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/bry-guy/ghosh/internal/wire"
+	"github.com/bry-guy/ghossh/internal/wire"
 )
 
 var (
-	// ErrUnsupported means that the host can be reached but not run ghosh.
-	ErrUnsupported = errors.New("the host can't run ghosh")
+	// ErrUnsupported means that the host can be reached but not run ghossh.
+	ErrUnsupported = errors.New("the host can't run ghossh")
 	// ErrAuth means that a new connection needs the user, for a password or
 	// a changed host key.
 	ErrAuth = errors.New("ssh needs you to log in again")
@@ -31,7 +31,7 @@ var (
 	ErrSSH = errors.New("ssh failed")
 )
 
-const needMagic = "\x00ghosh?\n"
+const needMagic = "\x00ghossh?\n"
 
 // Build names this build: the commit, or the file's hash when it has changes.
 var Build = sync.OnceValue(func() string {
@@ -65,8 +65,8 @@ var Build = sync.OnceValue(func() string {
 // side; old ones go after a month.
 func script(verb string) string {
 	lines := []string{
-		`d=$HOME/.cache/ghosh; b=$d/` + Build() + `-$(uname -m)`, // homes can be shared
-		`if [ ! -x $b ]; then printf "\000ghosh?\n%s\n" "$(uname -sm)"`,
+		`d=$HOME/.cache/ghossh; b=$d/` + Build() + `-$(uname -m)`, // homes can be shared
+		`if [ ! -x $b ]; then printf "\000ghossh?\n%s\n" "$(uname -sm)"`,
 		`read n && [ "$n" -gt 0 ] || exit 0`,
 		`mkdir -p $d && head -c $n | gzip -dc > $b.$$ && chmod 755 $b.$$ && mv $b.$$ $b || exit 0`,
 		`find $d -type f -mtime +30 ! -name "` + Build() + `*" -exec rm -f {} +`,
@@ -216,7 +216,7 @@ func skipTo(r *bufio.Reader, markers ...string) (string, error) {
 			}
 		}
 	}
-	return "", errors.New("no reply from ghosh on the host")
+	return "", errors.New("no reply from ghossh on the host")
 }
 
 // install answers the script with a build for its system.
@@ -233,7 +233,7 @@ func (h *Host) install(r *bufio.Reader, w io.Writer) error {
 	}
 	bin, err := os.ReadFile(binaryFor(f[0], arch[f[1]]))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ghosh: no build for the host's system, so this is plain ssh: %v\n", err)
+		fmt.Fprintf(os.Stderr, "ghossh: no build for the host's system, so this is plain ssh: %v\n", err)
 		_, _ = io.WriteString(w, "0\n")
 		return ErrUnsupported
 	}

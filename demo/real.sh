@@ -6,8 +6,8 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 os=$(uname -s | tr A-Z a-z); case $(uname -m) in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
-bench=$root/dist/lagbench-$os-$arch ghosh=$root/dist/ghosh-$os-$arch
-[ -x "$bench" ] && [ -x "$ghosh" ] || { echo "run scripts/release.sh first" >&2; exit 1; }
+bench=$root/dist/lagbench-$os-$arch ghossh=$root/dist/ghossh-$os-$arch
+[ -x "$bench" ] && [ -x "$ghossh" ] || { echo "run scripts/release.sh first" >&2; exit 1; }
 addr=${1#*@} port=${PORT:-22} d=$(mktemp -d)
 cat > "$d/cfg" <<X
 Host bench
@@ -23,27 +23,27 @@ X
 host() { ssh -F "$d/cfg" bench "$@"; }
 export TERM=xterm-256color
 # LogLevel INFO shows a login link, if the host sends one.
-had=$(ssh -F "$d/cfg" -o LogLevel=INFO bench 'for f in .cache/ghosh .local/state/ghosh; do [ ! -e "$HOME/$f" ] || echo "$f"; done')
+had=$(ssh -F "$d/cfg" -o LogLevel=INFO bench 'for f in .cache/ghossh .local/state/ghossh; do [ ! -e "$HOME/$f" ] || echo "$f"; done')
 clean() {
-  rm='rm -rf /tmp/ghosh-bench'
-  for f in .cache/ghosh .local/state/ghosh; do case $had in *$f*) ;; *) rm="$rm \"\$HOME/$f\"" ;; esac; done
+  rm='rm -rf /tmp/ghossh-bench'
+  for f in .cache/ghossh .local/state/ghossh; do case $had in *$f*) ;; *) rm="$rm \"\$HOME/$f\"" ;; esac; done
   host "$rm" || true
   rm -rf "$d"
 }
 trap clean EXIT; trap 'exit 1' INT TERM
-tar -C "$root/sdk" -cf - nvim | host 'mkdir -p /tmp/ghosh-bench && tar -C /tmp/ghosh-bench -xf - 2>/dev/null'
-tools="ssh ghosh-off ghosh" with=
+tar -C "$root/sdk" -cf - nvim | host 'mkdir -p /tmp/ghossh-bench && tar -C /tmp/ghossh-bench -xf - 2>/dev/null'
+tools="ssh ghossh-off ghossh" with=
 if host 'command -v mosh-server' > /dev/null; then
-  tools="ssh mosh-off ghosh-off mosh ghosh"
+  tools="ssh mosh-off ghossh-off mosh ghossh"
   mosh-client -c > /dev/null 2>&1 || with="mise x conda:mosh@1.4.0 --"
 fi
-"$ghosh" --list -F "$d/cfg" bench > /dev/null # installs, so that no run waits for it; stops here if it can't
-for app in "bash --norc" "nvim --clean -n --cmd 'set rtp+=/tmp/ghosh-bench/nvim'"; do
+"$ghossh" --list -F "$d/cfg" bench > /dev/null # installs, so that no run waits for it; stops here if it can't
+for app in "bash --norc" "nvim --clean -n --cmd 'set rtp+=/tmp/ghossh-bench/nvim'"; do
   host "command -v ${app%% *}" > /dev/null || { echo "(no ${app%% *} on the host)"; continue; }
   setup=; [ "${app%% *}" = bash ] || setup=i
   for _ in 1 2 3; do for tool in $tools; do
     printf '%-10s' "$tool"
     $with "$bench" -real -edit -rtt 0 -app "${app%% *}" -via "$tool" -setup "$setup" -sshd "$addr:$port" \
-      -ssh-config "$d/cfg" -ghosh "$ghosh" ${JSON:+-json} -- "exec $app" || echo "failed"
+      -ssh-config "$d/cfg" -ghossh "$ghossh" ${JSON:+-json} -- "exec $app" || echo "failed"
   done; done
 done

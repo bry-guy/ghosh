@@ -1,4 +1,4 @@
-// Package wire is the framing between ghosh's client and server. It runs over
+// Package wire is the framing between ghossh's client and server. It runs over
 // any ordered byte stream.
 package wire
 
@@ -72,7 +72,7 @@ type ExitMsg struct {
 
 // Magic comes before the server's first frame. What a login shell prints
 // before it is skipped.
-const Magic = "\x00ghosh1\n"
+const Magic = "\x00ghossh1\n"
 
 const maxFrame = 16 << 20
 

@@ -1,7 +1,7 @@
-# ghosh
+# ghossh
 
 Read `docs/PLAN.md` first: decisions, layout, and what is left.
-`spec/local-echo-hints.md` stands on its own: it must not mention ghosh. A needed
+`spec/local-echo-hints.md` stands on its own: it must not mention ghossh. A needed
 change to behavior goes into the spec in the same commit as the code.
 
 - Build and test with `mise run build` and `mise run test`.

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bry-guy/ghosh/internal/wire"
+	"github.com/bry-guy/ghossh/internal/wire"
 )
 
 // keepExit is how long a finished session waits to tell its client.
@@ -36,7 +36,7 @@ func dir() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	d := filepath.Join(base, "ghosh")
+	d := filepath.Join(base, "ghossh")
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		return "", err
 	}
@@ -220,7 +220,7 @@ func Daemon(id string) error {
 			_ = c.SetReadDeadline(time.Time{})
 			if s == nil {
 				start = nil
-				env := append(h.Env, "ORANGEADE_SOCKET="+path+".clip", "GHOSH_SESSION="+id)
+				env := append(h.Env, "ORANGEADE_SOCKET="+path+".clip", "GHOSSH_SESSION="+id)
 				if s, err = Start(id, command(h.Cmd), env, h.Cols, h.Rows); err != nil {
 					_ = wire.WriteJSON(c, wire.Welcome, wire.WelcomeMsg{Err: err.Error()})
 					c.Close()

@@ -1,4 +1,4 @@
-// Package vt is the part of libghostty that ghosh needs: a screen that can be
+// Package vt is the part of libghostty that ghossh needs: a screen that can be
 // written to and read back by row.
 package vt
 
@@ -8,7 +8,7 @@ import (
 
 	"go.mitchellh.com/libghostty"
 
-	"github.com/bry-guy/ghosh/internal/predict"
+	"github.com/bry-guy/ghossh/internal/predict"
 )
 
 // Screen is a terminal emulator. It is not safe for concurrent use.

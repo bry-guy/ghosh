@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bry-guy/ghosh/internal/predict"
-	"github.com/bry-guy/ghosh/internal/vt"
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/internal/predict"
+	"github.com/bry-guy/ghossh/internal/vt"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 // overlay draws predictions over the user's terminal. screen follows what the

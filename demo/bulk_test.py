@@ -14,7 +14,7 @@ lines = int(sys.argv[1]) if len(sys.argv) > 1 else 400000
 def run(script, until, slow=0.0, act=None):
     pid, fd = pty.fork()
     if pid == 0:
-        os.execv(root + "/bin/ghosh", ["ghosh", "--local", "--lag", "100ms", "sh", "-c", script])
+        os.execv(root + "/bin/ghossh", ["ghossh", "--local", "--lag", "100ms", "sh", "-c", script])
     out, tail, start, paced = [], b"", time.time(), 0
     while time.time() - start < 60 and until not in tail:
         if act and time.time() - start > act[0]:

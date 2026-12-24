@@ -27,7 +27,7 @@ func Dialer() func() (net.Conn, error) {
 			return c, nil
 		}
 		once.Do(func() {
-			dir, err := os.MkdirTemp("", "ghosh")
+			dir, err := os.MkdirTemp("", "ghossh")
 			if err != nil {
 				return
 			}

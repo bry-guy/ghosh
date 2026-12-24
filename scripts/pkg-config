@@ -2,7 +2,7 @@
 # Stand-in for pkg-config so building needs no system package. cgo only asks
 # for libghostty-vt's flags.
 root=$(cd "$(dirname "$0")/.." && pwd)
-lib=${GHOSH_LIBGHOSTTY:-$root/.cache/libghostty}
+lib=${GHOSSH_LIBGHOSTTY:-$root/.cache/libghostty}
 for a in "$@"; do
   case $a in
     --cflags) printf '%s\n' "-I$lib/include -DGHOSTTY_STATIC" ;;

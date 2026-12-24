@@ -1,4 +1,4 @@
-module github.com/bry-guy/ghosh
+module github.com/bry-guy/ghossh
 
 go 1.26.0
 

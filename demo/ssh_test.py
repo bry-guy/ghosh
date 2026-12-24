@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""End-to-end check of `ghosh host` against an sshd: install, type, lose the
+"""End-to-end check of `ghossh host` against an sshd: install, type, lose the
 connection, keep typing, resume, clipboard socket, exit code, reattach.
 
-Usage: [GHOSH=binary] [FORWARD=127.0.0.1:22] demo/ssh_test.py [ssh options] <host>
+Usage: [GHOSSH=binary] [FORWARD=127.0.0.1:22] demo/ssh_test.py [ssh options] <host>
 FORWARD is something that speaks first on a host that is another machine."""
 import fcntl, os, pty, re, select, signal, socket, struct, subprocess, sys, tempfile, termios, threading, time
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ghosh, where = os.environ.get("GHOSH", root + "/bin/ghosh"), sys.argv[1:]
+ghossh, where = os.environ.get("GHOSSH", root + "/bin/ghossh"), sys.argv[1:]
 
 # ssh, except while the "down" file exists.
 work = tempfile.mkdtemp()
@@ -31,7 +31,7 @@ class Term:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.environ["ORANGEADE_SOCKET"], os.environ["HOME"] = clip, work
-            os.execv(ghosh, [ghosh, *args])
+            os.execv(ghossh, [ghossh, *args])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 90, 0, 0))
     def read(self, secs):
         end = time.time() + secs
@@ -88,18 +88,18 @@ assert forwarded(); ok("port forwarding after the resume")
 
 def close(t):  # what a terminal does when its window closes
     os.close(t.fd); os.waitpid(t.pid, 0)
-def sessions(): return subprocess.run([ghosh, "--list", *where], capture_output=True, text=True).stdout.split()
+def sessions(): return subprocess.run([ghossh, "--list", *where], capture_output=True, text=True).stdout.split()
 def running(what): return subprocess.run(["ssh", *where, f"pgrep -fx '{what}'"], capture_output=True).returncode == 0
 
 t.send("echo before''close\r"); t.until(b"beforeclose\r\n")
-with open(work + "/.ghosh", "w") as f: f.write(f"Host other\n  OnWindowClose end\nHost {where[-1]}\n  OnWindowClose keep\n")
+with open(work + "/.ghossh", "w") as f: f.write(f"Host other\n  OnWindowClose end\nHost {where[-1]}\n  OnWindowClose keep\n")
 os.close(t.fd); os.waitpid(t.pid, 0)  # it read the setting when it started, so this one ends
 assert not sessions(); ok("closing the window ends the session")
 
 t = Term(*where, "bash", "--norc"); t.until(b"$ ")
 t.send("echo before''close\r"); t.until(b"beforeclose\r\n"); close(t); time.sleep(0.3)
 a = Term("--resume", *where); a.until(b"beforeclose"); ok("OnWindowClose keep: reattached with the screen")
-os.remove(work + "/.ghosh")
+os.remove(work + "/.ghossh")
 
 t = Term("--resume", *where); t.until(b"beforeclose")
 a.until(b"another window"); _, st = os.waitpid(a.pid, 0); ok("a second window takes over, and the first says so")
@@ -120,15 +120,15 @@ assert not sessions(), sessions()
 ok("nothing left behind")
 
 t = Term(*where, "sleep 98763"); t.read(1); id = sessions()[0]
-files = lambda: subprocess.run(["ssh", *where, f'find "${{XDG_RUNTIME_DIR:-/nowhere}}/ghosh" ~/.local/state/ghosh -name "{id}*" 2>/dev/null'], capture_output=True, text=True).stdout.split()
+files = lambda: subprocess.run(["ssh", *where, f'find "${{XDG_RUNTIME_DIR:-/nowhere}}/ghossh" ~/.local/state/ghossh -name "{id}*" 2>/dev/null'], capture_output=True, text=True).stdout.split()
 assert files()
 subprocess.run(["ssh", *where, f"pkill -KILL -f '[_]session {id}'"]); t.read(2); os.waitpid(t.pid, 0)
 assert not files(), files(); ok("a killed server leaves no files")
 
-r = subprocess.run([ghosh, *where, "cat; echo err >&2; exit 5"], input=b"a\0b", capture_output=True)
+r = subprocess.run([ghossh, *where, "cat; echo err >&2; exit 5"], input=b"a\0b", capture_output=True)
 assert (r.stdout, r.returncode) == (b"a\0b", 5) and b"err" in r.stderr, r
 ok("pipes go through plain ssh")
-r = subprocess.run([ghosh, *where[:-1], "-o", "ConnectTimeout=2", "-p", "1", where[-1]], capture_output=True)
+r = subprocess.run([ghossh, *where[:-1], "-o", "ConnectTimeout=2", "-p", "1", where[-1]], capture_output=True)
 assert r.returncode == 255, r
 ok("exit code 255 when unreachable")
 t = Term(*where[:-1], "-p", "1", where[-1]); t.read(2)

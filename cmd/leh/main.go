@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/bry-guy/ghosh/internal/client"
+	"github.com/bry-guy/ghossh/internal/client"
 )
 
 func main() {

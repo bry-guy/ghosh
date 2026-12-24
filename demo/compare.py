@@ -46,20 +46,20 @@ def table(title, value, kind, vias, names):
             print(f"| {app} | {'yes' if app in HINTS else 'no'} | {link} | " + " | ".join(cells) + " |")
 
 
-draw = (["ssh", "mosh", "ghosh"], ["ssh", "mosh", "ghosh"])
+draw = (["ssh", "mosh", "ghossh"], ["ssh", "mosh", "ghossh"])
 table("Keys drawn within 16 ms, typing", instant, "type", *draw)
 table("Keys drawn within 16 ms, editing in the middle", instant, "edit", *draw)
 table("Time to draw, typing (p50 / p95 ms)", delay, "type", *draw)
 table("Time to draw, editing in the middle (p50 / p95 ms)", delay, "edit", *draw)
-table("Time to confirm, typing (p50 / p95 ms)", delay, "type", ["ssh", "mosh-off", "ghosh-off"], ["ssh", "mosh", "ghosh"])
+table("Time to confirm, typing (p50 / p95 ms)", delay, "type", ["ssh", "mosh-off", "ghossh-off"], ["ssh", "mosh", "ghossh"])
 
 # The README's second table: one link, draw beside round trip.
 NAMES = {"nvim": "Neovim", "emacs": "Emacs", "js": "JavaScript example", "claude": "Claude Code", "codex": "Codex"}
 print("\n**Draw and round trip at 150 ms, typing (p50 / p95 ms)**\n")
-print("| Program | Hints | ssh, both | mosh draw | mosh round trip | ghosh draw | ghosh round trip |")
+print("| Program | Hints | ssh, both | mosh draw | mosh round trip | ghossh draw | ghossh round trip |")
 print("|---|---|---:|---:|---:|---:|---:|")
 for app in apps:
-    cells = [delay(app, "150 ms", v, "type") for v in ("ssh", "mosh", "mosh-off", "ghosh", "ghosh-off")]
+    cells = [delay(app, "150 ms", v, "type") for v in ("ssh", "mosh", "mosh-off", "ghossh", "ghossh-off")]
     print(f"| {NAMES.get(app, app)} | {'yes' if app in HINTS else 'no'} | " + " | ".join(cells) + " |")
 print("\nLocal, no network (p50 / p95 ms): " + ", ".join(f"{a} {delay(a, '0 ms', 'local', 'type')}" for a in apps))
 for (app, link, via), rs in runs.items():

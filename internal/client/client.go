@@ -12,9 +12,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/bry-guy/ghosh/internal/vt"
-	"github.com/bry-guy/ghosh/internal/wire"
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/internal/vt"
+	"github.com/bry-guy/ghossh/internal/wire"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 type Size struct{ Cols, Rows int }

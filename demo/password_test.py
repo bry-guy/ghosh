@@ -19,14 +19,14 @@ time.sleep(1.5)
 termios.tcsetattr(0, termios.TCSANOW, old); os.write(1, b"\r\n")
 subprocess.run([sys.executable, __file__, "", "child"])
 '''
-app = "/tmp/ghosh-password-app.py"
+app = "/tmp/ghossh-password-app.py"
 with open(app, "w") as f:
     f.write(CHILD)
 bad = False
 for hint in ("n=0:b=2:w=40", "b=2:w=40", "b=2:w=40:c=r"):
     pid, fd = pty.fork()
     if pid == 0:
-        os.execv(root + "/bin/ghosh", ["ghosh", "--local", "--lag", "300ms", "--", sys.executable, app, hint])
+        os.execv(root + "/bin/ghossh", ["ghossh", "--local", "--lag", "300ms", "--", sys.executable, app, hint])
     out = b""
 
     def read(secs):

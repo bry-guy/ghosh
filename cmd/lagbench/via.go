@@ -12,14 +12,14 @@ import (
 
 	"github.com/creack/pty"
 
-	"github.com/bry-guy/ghosh/internal/lag"
+	"github.com/bry-guy/ghossh/internal/lag"
 )
 
 // remote is where the real tools connect to.
 type remote struct {
 	sshd   string // address of an sshd
 	config string // ssh config with a host named "bench"
-	ghosh  string // the ghosh binary
+	ghossh  string // the ghossh binary
 	real   bool   // it is another machine: start and stop things over ssh
 }
 
@@ -42,7 +42,7 @@ func startVia(tool string, link lag.Link, r remote, script string, cols, rows in
 	switch name {
 	case "local":
 		cmd = exec.Command("sh", "-c", script)
-	case "ssh", "ghosh":
+	case "ssh", "ghossh":
 		port, err := link.RelayTCP(r.sshd)
 		if err != nil {
 			return nil, nil, err
@@ -56,7 +56,7 @@ func startVia(tool string, link lag.Link, r remote, script string, cols, rows in
 		if mode == "off" {
 			args = append([]string{"--no-predict"}, args...)
 		}
-		cmd = exec.Command(r.ghosh, append(args, "bench", script)...)
+		cmd = exec.Command(r.ghossh, append(args, "bench", script)...)
 	case "mosh":
 		addr, _, err := net.SplitHostPort(r.sshd)
 		if err != nil {

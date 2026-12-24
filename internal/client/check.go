@@ -11,10 +11,10 @@ import (
 
 	"github.com/creack/pty"
 
-	"github.com/bry-guy/ghosh/internal/predict"
-	"github.com/bry-guy/ghosh/internal/server"
-	"github.com/bry-guy/ghosh/internal/vt"
-	"github.com/bry-guy/ghosh/leh"
+	"github.com/bry-guy/ghossh/internal/predict"
+	"github.com/bry-guy/ghossh/internal/server"
+	"github.com/bry-guy/ghossh/internal/vt"
+	"github.com/bry-guy/ghossh/leh"
 )
 
 type checkStep struct{ name, keys string }

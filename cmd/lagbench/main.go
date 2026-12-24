@@ -1,5 +1,5 @@
 // Command lagbench types into a program over a simulated link and measures
-// when each character shows on the user's screen: through ghosh's client in
+// when each character shows on the user's screen: through ghossh's client in
 // this process, or with -via through a real tool in a real terminal.
 package main
 
@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bry-guy/ghosh/internal/client"
-	"github.com/bry-guy/ghosh/internal/lag"
-	"github.com/bry-guy/ghosh/internal/server"
-	"github.com/bry-guy/ghosh/internal/vt"
-	"github.com/bry-guy/ghosh/internal/wire"
+	"github.com/bry-guy/ghossh/internal/client"
+	"github.com/bry-guy/ghossh/internal/lag"
+	"github.com/bry-guy/ghossh/internal/server"
+	"github.com/bry-guy/ghossh/internal/vt"
+	"github.com/bry-guy/ghossh/internal/wire"
 )
 
 // Result is one run, in milliseconds.
@@ -130,14 +130,14 @@ func main() {
 		dump    = flag.Bool("dump", false, "print the user's screen at the end")
 		cols    = flag.Int("cols", 100, "")
 		rows    = flag.Int("rows", 30, "")
-		via     = flag.String("via", "", "local, ssh, mosh, mosh-always, mosh-off, ghosh or ghosh-off; the program is then a shell script")
+		via     = flag.String("via", "", "local, ssh, mosh, mosh-always, mosh-off, ghossh or ghossh-off; the program is then a shell script")
 		host    remote
 		session *server.Session
 	)
 	flag.StringVar(&host.sshd, "sshd", "127.0.0.1:2299", "with -via: sshd to use")
 	flag.StringVar(&host.config, "ssh-config", "", "with -via: ssh config that has the host \"bench\"")
 	flag.BoolVar(&host.real, "real", false, "with -via: the host is another machine")
-	flag.StringVar(&host.ghosh, "ghosh", "bin/ghosh", "with -via: ghosh binary")
+	flag.StringVar(&host.ghossh, "ghossh", "bin/ghossh", "with -via: ghossh binary")
 	flag.DurationVar(&link.RTT, "rtt", 200*time.Millisecond, "round trip")
 	flag.DurationVar(&link.Jitter, "jitter", 0, "extra delay, up to this much each way")
 	flag.Float64Var(&link.Loss, "loss", 0, "chance that a packet is lost")

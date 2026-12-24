@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bry-guy/ghosh/internal/vt"
+	"github.com/bry-guy/ghossh/internal/vt"
 )
 
 func TestSynth(t *testing.T) {

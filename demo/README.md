@@ -2,16 +2,16 @@
 
 | Run | Shows |
 |---|---|
-| `ghosh --local --lag 200ms nvim` | what it feels like; add `--no-predict` for what ssh feels like |
-| `demo/compare.sh && demo/compare.py` | the tables below: ssh, mosh, ghosh |
+| `ghossh --local --lag 200ms nvim` | what it feels like; add `--no-predict` for what ssh feels like |
+| `demo/compare.sh && demo/compare.py` | the tables below: ssh, mosh, ghossh |
 | `demo/real.sh user@address` | the same over a real network |
-| `demo/bench.sh` | ghosh alone, in one process, with a check of the whole screen |
+| `demo/bench.sh` | ghossh alone, in one process, with a check of the whole screen |
 | `demo/ssh_test.py host` | install, typing, network loss, resume, forwarding, exit codes |
 | `demo/password_test.py` | that a hidden password is never drawn |
 
 ## Method
 
-Real `ssh`, `mosh` 1.4.0 and `ghosh`, each in a terminal emulated by
+Real `ssh`, `mosh` 1.4.0 and `ghossh`, each in a terminal emulated by
 libghostty. A script types 41 characters, then makes 7 visible edits in the
 middle of the line. **Draw** is from the key press until the character is on that
 screen. **Confirm** is the same with prediction off: until the program's own
@@ -19,17 +19,17 @@ output is back. Three runs for each case.
 
 Limits:
 
-- The link in the tables is a relay on one machine. For ssh and ghosh (TCP) a lost packet is a
+- The link in the tables is a relay on one machine. For ssh and ghossh (TCP) a lost packet is a
   stall; for mosh (UDP) it is really lost.
 - Your terminal's own drawing time comes on top, the same for all three.
 - Programs run side by side; a few percent is noise.
-- "Hints: no" programs are unmodified. ghosh knows the prompts of common shells,
+- "Hints: no" programs are unmodified. ghossh knows the prompts of common shells,
   Claude Code, Codex and agy. At any other prompt the first keys wait for a round
   trip, once.
 
 ## With and without hints
 
-The same programs through ghosh. Without hints it has to guess, as it does for
+The same programs through ghossh. Without hints it has to guess, as it does for
 bash. Keys drawn within 16 ms, typing:
 
 | Program | Link | without | with |
@@ -49,7 +49,7 @@ Tailscale. bash, 41 keys, three runs, median / p95 in ms:
 | | Draw | Round trip |
 |---|---:|---:|
 | ssh | 64 / 65 | 64 / 65 |
-| ghosh | 0 / 0 | 65 / 66 |
+| ghossh | 0 / 0 | 65 / 66 |
 
 mosh isn't in it: its UDP ports are closed there. `demo/ssh_test.py` passes over the
 same link.
@@ -58,7 +58,7 @@ same link.
 
 **Keys drawn within 16 ms, typing**
 
-| Program | Hints | Link | ssh | mosh | ghosh |
+| Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
 | emacs | yes | 50 ms | 0% | 96% | 100% |
 | emacs | yes | 150 ms | 0% | 92% | 100% |
@@ -87,7 +87,7 @@ same link.
 
 **Keys drawn within 16 ms, editing in the middle**
 
-| Program | Hints | Link | ssh | mosh | ghosh |
+| Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
 | emacs | yes | 50 ms | 0% | 100% | 100% |
 | emacs | yes | 150 ms | 0% | 100% | 100% |
@@ -116,7 +116,7 @@ same link.
 
 **Time to draw, typing (p50 / p95 ms)**
 
-| Program | Hints | Link | ssh | mosh | ghosh |
+| Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
 | emacs | yes | 50 ms | 51 / 51 | 0 / 6 | 0 / 0 |
 | emacs | yes | 150 ms | 152 / 153 | 0 / 108 | 0 / 0 |
@@ -145,7 +145,7 @@ same link.
 
 **Time to confirm, typing (p50 / p95 ms)**
 
-| Program | Hints | Link | ssh | mosh | ghosh |
+| Program | Hints | Link | ssh | mosh | ghossh |
 |---|---|---|---:|---:|---:|
 | emacs | yes | 50 ms | 51 / 51 | 61 / 79 | 52 / 52 |
 | emacs | yes | 150 ms | 152 / 153 | 192 / 240 | 152 / 156 |
