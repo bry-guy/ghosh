@@ -1,22 +1,23 @@
 # ghossh
 
-ssh, but typing shows at once and sessions survive the network.
+**ghossh is ssh with typing that feels local.** Keys appear instantly on slow links,
+and sessions survive dropped connections. It runs over your existing ssh and is built
+on libghostty.
+
+It implements **[Local Echo Hints (OSC 7600)](spec/local-echo-hints.md)**, a proposed
+terminal protocol. Full-screen apps such as coding agents and editors describe their
+text field and what typing does there, so the terminal can draw each key before the
+server receives it. The app's next frame always wins.
 
     ghossh host                same options and config as ssh
     ghossh host claude
     ghossh --resume host       back to a session that is still running
     ghossh --local --lag 200ms nvim      see it without a host
 
-**Why.** Over ssh every key waits for a round trip. mosh hides that by guessing
-what the program will draw. The program doesn't have to be guessed at: it knows
-where its text field is and what a key does there. So this repository has two
-things:
-
-- **[Local Echo Hints](spec/local-echo-hints.md)**, a small terminal standard:
-  one escape sequence per frame with which a program tells the terminal what
-  typing will do. It doesn't depend on ghossh.
-- **ghossh**, which uses it. For programs that don't send hints, ghossh's server
-  watches them from beside, without lag, and writes the hints itself.
+The protocol doesn't depend on ghossh. For programs that don't send hints, ghossh's
+server watches them from beside, without lag, and writes the hints itself. That is a
+guess: when it is wrong, the wrong character shows for about one round trip, until the
+program's own output replaces it. `--no-predict` turns off both hints and guesses.
 
 ## Does it work?
 
