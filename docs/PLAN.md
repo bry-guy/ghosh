@@ -31,7 +31,7 @@
 ## Left to do
 
 1. mosh over a real network, and a real link that loses packets.
-2. macOS: it builds; nobody has run it yet.
+2. macOS: the tests pass there; nobody has used it for a day yet.
 3. QUIC beside ssh: one lost packet still delays all output behind it.
 4. Wrapping: typing isn't predicted for a round trip at the end of a row.
 5. Shell suggestions (fish, zsh-autosuggestions): no prediction while one shows.
