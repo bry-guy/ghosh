@@ -149,6 +149,9 @@ no text moves between rows. In a field that wraps words:
   the next letter belongs to the word above, and may bring it down.
 - Leave out `e` if Home and End go to the ends of the line and not of the row.
 
+**Scrolling.** The same goes for a field that scrolls sideways: end `w`, `b` and
+the ops where the text would scroll. Many scroll some cells before the edge.
+
 A character that starts a longer key sequence (`jk` for Escape) goes in `x` too.
 So does one that the program draws differently until more text follows, such as
 a marked space at the end of a line.
@@ -204,7 +207,8 @@ Drawing SHOULD wait for the end of a synchronized update.
 Some programs cannot see their input as bytes (an editor plugin, for example).
 They leave out `n`. The terminal then finds how far the program has got by
 content: it takes the smallest number of keys, past those already counted, whose
-prediction gives the new frame's text and caret on that row.
+prediction gives the new frame's text on that row, with the caret in the same
+column. The column matters where `b` leaves out text, such as an indent.
 
 If none does, a terminal that has a part on the program's side of the network
 uses the input that part had delivered when the frame was written. Any other

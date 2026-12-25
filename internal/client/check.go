@@ -38,6 +38,7 @@ func Check(out io.Writer, argv []string, first string) error {
 		last   = time.Now()
 		mark   uint64
 		sent   uint64
+		began  bool // the program has drawn something
 		asked  bool
 		early  bool
 		parse  error
@@ -77,7 +78,7 @@ func Check(out io.Writer, argv []string, first string) error {
 		for {
 			n, err := f.Read(b)
 			mu.Lock()
-			last = time.Now()
+			last, began = time.Now(), true
 			split.Split(b[:n], func(b []byte) { screen.Write(b) }, func(body string) {
 				kind, h, err := leh.Parse(body)
 				switch {
@@ -116,6 +117,15 @@ func Check(out io.Writer, argv []string, first string) error {
 			if idle {
 				return
 			}
+		}
+	}
+	// Some programs take a while to say anything.
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		started := began
+		mu.Unlock()
+		if started {
+			break
 		}
 	}
 	settle(2 * time.Second)

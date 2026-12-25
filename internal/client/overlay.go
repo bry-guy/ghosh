@@ -94,7 +94,7 @@ func (o *overlay) start(w *waiting, cx, cy int) {
 		return
 	}
 	cells := o.screen.Row(cy, cx-h.Before, h.Before+h.Room)
-	f := predict.Field{Room: h.Room}
+	f := predict.Field{Room: h.Room, X: cx}
 	for i, g := range cells {
 		if i >= h.Before+h.After {
 			break

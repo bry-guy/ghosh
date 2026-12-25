@@ -13,7 +13,8 @@ func field(left, right string, room int) Field {
 		}
 		return
 	}
-	return Field{g(left), g(right), room}
+	l := g(left)
+	return Field{l, g(right), room, width(l)}
 }
 
 func runeWidth(r rune) int {
@@ -178,5 +179,19 @@ func TestUnsure(t *testing.T) {
 	e.Settle(3)
 	if f, _ := e.View(); show(f) != "zzd|" {
 		t.Errorf("settled: got %q", show(f))
+	}
+}
+
+// In an indent the program tells of no text before the caret (b=0), so only
+// the caret's column says that a key was handled.
+func TestNoTextBefore(t *testing.T) {
+	h := leh.Hint{Room: 20, Ops: leh.DefaultOps}
+	f := field("", "", 20)
+	e := engine(h, f)
+	e.Input([]byte("ab"))
+	f.X = 1
+	e.Hint(h, "", f, 0, 1)
+	if f, _ := e.View(); show(f) != "b|" || f.X != 2 {
+		t.Errorf("got %q at %d", show(f), f.X)
 	}
 }

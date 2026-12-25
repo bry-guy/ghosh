@@ -22,6 +22,15 @@ type Field struct {
 	Left, Right []Glyph
 	// Room is the cells from the caret to the field's end.
 	Room int
+	// X is the caret's column. It tells frames apart whose text is not known,
+	// such as those in an indent, where there is no Left.
+	X int
+}
+
+// at moves the caret by n cells.
+func (f *Field) at(n int) {
+	f.X += n
+	f.Room -= n
 }
 
 func width(gs []Glyph) int {
@@ -123,7 +132,7 @@ func (e *Engine) matches(f Field) (at []uint64) {
 	}
 	for _, from := range e.from() {
 		e.replay(from, func(got Field, end uint64) bool {
-			if got.SameText(f) {
+			if got.X == f.X && got.SameText(f) {
 				at = append(at, end)
 				return false
 			}
@@ -190,7 +199,7 @@ func (e *Engine) View() (f Field, changed bool) {
 // replay calls yield with the base field, then after each key from an offset
 // on that it can apply.
 func (e *Engine) replay(at uint64, yield func(Field, uint64) bool) {
-	f := Field{slices.Clone(e.base.Left), slices.Clone(e.base.Right), e.base.Room}
+	f := Field{slices.Clone(e.base.Left), slices.Clone(e.base.Right), e.base.Room, e.base.X}
 	b := e.buf[at-e.start:]
 	if !yield(f, at) {
 		return
@@ -244,12 +253,12 @@ func (e *Engine) apply(f *Field, k key) bool {
 			return false
 		}
 		f.Left = append(f.Left, g)
-		f.Room -= w
+		f.at(w)
 	case actBack:
 		if !can(leh.Backspace) || last < 0 {
 			return false
 		}
-		f.Room += f.Left[last].Width
+		f.at(-f.Left[last].Width)
 		f.Left = f.Left[:last]
 	case actDel:
 		if !can(leh.Delete) || len(f.Right) == 0 {
@@ -263,7 +272,7 @@ func (e *Engine) apply(f *Field, k key) bool {
 		g := f.Left[last]
 		f.Left = f.Left[:last]
 		f.Right = append([]Glyph{g}, f.Right...)
-		f.Room += g.Width
+		f.at(-g.Width)
 	case actRight:
 		if !can(leh.Move) || len(f.Right) == 0 {
 			return false
@@ -271,19 +280,19 @@ func (e *Engine) apply(f *Field, k key) bool {
 		g := f.Right[0]
 		f.Right = f.Right[1:]
 		f.Left = append(f.Left, g)
-		f.Room -= g.Width
+		f.at(g.Width)
 	case actHome:
 		if !can(leh.Ends) {
 			return false
 		}
-		f.Room += width(f.Left)
+		f.at(-width(f.Left))
 		f.Right = append(slices.Clone(f.Left), f.Right...)
 		f.Left = nil
 	case actEnd:
 		if !can(leh.Ends) {
 			return false
 		}
-		f.Room -= width(f.Right)
+		f.at(width(f.Right))
 		f.Left = append(f.Left, f.Right...)
 		f.Right = nil
 	}
@@ -303,7 +312,7 @@ func (e *Engine) Match(ok func(Field) bool) (Field, bool) {
 	})
 	if found {
 		e.more = nil
-		field = Field{slices.Clone(field.Left), slices.Clone(field.Right), field.Room}
+		field = Field{slices.Clone(field.Left), slices.Clone(field.Right), field.Room, field.X}
 		e.drop(at)
 		e.base = field
 	}
