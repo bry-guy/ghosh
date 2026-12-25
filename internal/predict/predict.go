@@ -99,7 +99,7 @@ func (e *Engine) Hint(h leh.Hint, style string, f Field, least, most uint64) {
 		e.drop(h.N)
 		e.more = nil
 	} else {
-		at := e.matches(f)
+		at := e.matches(f, least, most)
 		if late := slices.IndexFunc(at, func(a uint64) bool { return a >= least }); late > 0 {
 			at = at[late:]
 		}
@@ -125,19 +125,28 @@ func (e *Engine) Settle(to uint64) {
 func (e *Engine) from() []uint64 { return append([]uint64{e.start}, e.more...) }
 
 // matches finds how much input gives field f from the last one (spec 4.4). If
-// a longer input does too, both lead to the same prediction.
-func (e *Engine) matches(f Field) (at []uint64) {
+// a longer input does too, both lead to the same prediction. But f may also
+// come after a key that can't be predicted, and look like an earlier state.
+func (e *Engine) matches(f Field, least, most uint64) (at []uint64) {
 	if !e.live {
 		return nil
 	}
+	stop := most
 	for _, from := range e.from() {
+		found := false
+		last := from
 		e.replay(from, func(got Field, end uint64) bool {
-			if got.X == f.X && got.SameText(f) {
+			if !found && got.X == f.X && got.SameText(f) {
 				at = append(at, end)
-				return false
+				found = true
 			}
+			last = end
 			return true
 		})
+		stop = min(stop, last)
+	}
+	if len(at) > 0 && stop < most {
+		at = append(at, e.handled(max(least, stop), most)...)
 	}
 	slices.Sort(at)
 	return slices.Compact(at)

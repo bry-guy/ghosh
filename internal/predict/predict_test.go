@@ -195,3 +195,20 @@ func TestNoTextBefore(t *testing.T) {
 		t.Errorf("got %q at %d", show(f), f.X)
 	}
 }
+
+// A frame after a key that can't be predicted may look like an earlier one:
+// here "d" typed, then a new line with "d" on it.
+func TestLooksLikeEarlier(t *testing.T) {
+	h := leh.Hint{Room: 20, Ops: leh.DefaultOps}
+	e := engine(h, field("", "", 20))
+	e.Input([]byte("do\x1bod"))
+	e.Input([]byte("k"))
+	e.Hint(h, "", field("d", "", 20), 0, 5)
+	if f, changed := e.View(); changed {
+		t.Errorf("got %q, though it isn't known which d this is", show(f))
+	}
+	e.Settle(5)
+	if f, _ := e.View(); show(f) != "dk|" {
+		t.Errorf("got %q once settled", show(f))
+	}
+}

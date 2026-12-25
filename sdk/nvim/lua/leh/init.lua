@@ -78,6 +78,9 @@ local function hint()
   if text < 0 or room < 1 or a >= room then
     return off()
   end
+  if text == 0 and after == "" and vim.fn.virtcol(".") > 1 then
+    return off() -- the line fills its row, and the next row is still another line's
+  end
   -- Backspace takes a tab or an indent in one go.
   local plain = before:match("[^\t]*$")
   local b = math.min(text, vim.fn.strdisplaywidth(plain))

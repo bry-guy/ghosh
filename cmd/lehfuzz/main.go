@@ -314,6 +314,54 @@ func generate(mode string, r *rand.Rand, n int) (keys []key) {
 	return keys
 }
 
+// between reports whether a row is a step that the program went past without
+// drawing it, as a busy one does. That is so if the last few keys lead to it
+// from a row that the program drew before, and the next few lead from it to one
+// that it drew after. Only keys that change text next to the caret count.
+func (r *run) between(w wrong, keys []key) bool {
+	text := func(row string) string { return strings.TrimRight(row, " │▎") } // less a border
+	// leads reports whether keys typed at some place in one row give another.
+	leads := func(from, to string, typed []key) bool {
+		a, b := []rune(from), []rune(to)
+		for i := 0; i <= len(a); i++ {
+			left, right, ok := slices.Clone(a[:i]), a[i:], true
+			for _, k := range typed {
+				switch {
+				case k.s == "\x7f" && len(left) > 0:
+					left = left[:len(left)-1]
+				case k.s == "\x1b[3~":
+					right = right[min(1, len(right)):]
+				case k.s >= " " && k.s != "\x7f":
+					left = append(left, []rune(k.s)...)
+				default:
+					ok = false
+				}
+			}
+			if ok && text(string(left)+string(right)) == text(string(b)) {
+				return true
+			}
+		}
+		return false
+	}
+	// The count of keys may be one ahead of the row.
+	for at := w.key; at >= max(0, w.key-1); at-- {
+		var from, to bool
+		for d, when := range r.drew {
+			if d.y != w.y {
+				continue
+			}
+			for n := 1; n <= 16; n++ {
+				from = from || when.Before(w.from) && at >= n && leads(d.text, w.text, keys[at-n:at])
+				to = to || when.After(w.from) && at+n <= len(keys) && leads(w.text, d.text, keys[at:at+n])
+			}
+		}
+		if from && to {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
 	var link lag.Link
 	seed := flag.Uint64("seed", 1, "")
@@ -353,6 +401,7 @@ func main() {
 		}
 		var wrongs []wrong
 		var total time.Duration
+		skipped := 0
 		early := 0 // shown before the program's own came
 		for _, w := range got.shown {
 			at, drawn := got.drew[w.row]
@@ -362,6 +411,10 @@ func main() {
 			if drawn || inRef[w.text] {
 				continue
 			}
+			if got.between(w, keys) {
+				skipped++
+				continue
+			}
 			if w.to.IsZero() {
 				w.to = got.last.Add(time.Hour)
 			}
@@ -369,7 +422,7 @@ func main() {
 			wrongs = append(wrongs, w)
 		}
 		ends := got.final == got.theirs
-		fmt.Printf("seed %d: %d keys, %d rows shown, %d predicted, %d wrong for %d ms, ends right %v\n", s, len(keys), len(got.shown), early, len(wrongs), total.Milliseconds(), ends)
+		fmt.Printf("seed %d: %d keys, %d rows shown, %d predicted, %d skipped, %d wrong for %d ms, ends right %v\n", s, len(keys), len(got.shown), early, skipped, len(wrongs), total.Milliseconds(), ends)
 		if ref.final != got.final {
 			// Not a fault by itself: Emacs drops what is typed ahead when a
 			// command fails, and Esc followed closely by a letter is Alt.
