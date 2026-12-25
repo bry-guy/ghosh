@@ -21,7 +21,7 @@ const (
 	// Server to client.
 	Welcome Type = 'W' // JSON WelcomeMsg, first
 	Output  Type = 'O' // u64 seq, u64 delivered, bytes
-	Hint    Type = 'L' // u64 seq, u64 delivered, body; "" ends hints
+	Hint    Type = 'L' // u64 seq, u64 delivered, u64 least, u64 most, sequence; or no more, to end hints
 	Settled Type = 'S' // u64 seq, u64 delivered: that input has had its effect
 	Exit    Type = 'X' // u64 seq, u64 delivered, JSON ExitMsg
 

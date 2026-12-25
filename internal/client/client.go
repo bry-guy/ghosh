@@ -298,7 +298,7 @@ func (c *client) ack(to uint64) {
 
 func (c *client) key(b []byte) {
 	c.over.engine.Input(b)
-	c.show(nil)
+	c.show(nil, c.screen.Ground())
 	c.send(wire.Input, wire.U64(c.sent), b)
 	c.sent += uint64(len(b))
 	c.unacked = append(c.unacked, b...)
@@ -342,6 +342,7 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 	group := c.group
 	c.group = nil
 
+	whole := c.screen.Ground() // out doesn't start inside a sequence
 	out := c.over.erase(nil)
 	for _, f := range group {
 		switch t := f.typ &^ wire.More; t {
@@ -357,21 +358,21 @@ func (c *client) batch(f frame) (code int, exited bool, err error) {
 				c.screen.Write(b)
 				out = append(out, b...)
 			case wire.Hint:
-				c.hint(string(b), delivered)
+				c.hint(b)
 			case wire.Settled:
 				c.over.handled(delivered)
 			case wire.Exit:
 				var x wire.ExitMsg
 				_ = json.Unmarshal(b, &x)
 				c.over.engine.Off()
-				c.show(out)
+				c.show(out, whole)
 				c.finish()
 				return x.Code, true, nil
 			}
 		}
 	}
 	c.over.settle()
-	c.show(out)
+	c.show(out, whole)
 	if c.unseen += len(out); c.unseen > 32<<10 {
 		c.unseen = 0
 		c.send(wire.Ack, wire.U64(c.seq))
@@ -458,25 +459,23 @@ func (c *client) stream(t wire.Type, b []byte) {
 	}
 }
 
-func (c *client) hint(seq string, delivered uint64) {
+func (c *client) hint(b []byte) {
 	const start, end = len("\x1b]7600;"), len("\x1b\\")
-	if c.NoPredict || len(seq) < start+end {
-		c.over.off()
-		c.over.engine.Off()
-		return
+	if !c.NoPredict && len(b) > 16+start+end {
+		least, most, seq, _ := wire.Event(b)
+		if kind, h, err := leh.Parse(string(seq[start : len(seq)-end])); err == nil && kind == leh.KindHint {
+			c.over.hint(h, least, most)
+			return
+		}
 	}
-	kind, h, err := leh.Parse(seq[start : len(seq)-end])
-	if err != nil || kind != leh.KindHint {
-		c.over.off()
-		c.over.engine.Off()
-		return
-	}
-	c.over.hint(h, delivered)
+	c.over.off()
+	c.over.engine.Off()
 }
 
 // show writes out, which already ends any drawn prediction, and then the
-// current prediction, as one update.
-func (c *client) show(out []byte) {
+// current prediction, as one update if out is whole: it must not be cut into
+// when it goes on with a sequence.
+func (c *client) show(out []byte, whole bool) {
 	b := c.over.erase(nil)
 	b = append(b, out...)
 	n := len(b)
@@ -484,7 +483,7 @@ func (c *client) show(out []byte) {
 	if len(b) == 0 {
 		return
 	}
-	if (len(b) > n || n > len(out)) && !c.screen.Held() && c.screen.CanOverlay() {
+	if (len(b) > n || n > len(out)) && whole && !c.screen.Held() && c.screen.CanOverlay() {
 		b = append(append([]byte("\x1b[?2026h"), b...), "\x1b[?2026l"...)
 	}
 	_, _ = c.Out.Write(b)

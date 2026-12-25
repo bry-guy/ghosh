@@ -74,19 +74,32 @@
                     (if (bound-and-true-p display-line-numbers)
                         (+ 2 (line-number-display-width))
                       0)))
-           (indent (save-excursion (skip-chars-backward " " start) (= (point) start))))
+           (indent (save-excursion (skip-chars-backward " " start) (= (point) start)))
+           ;; With word wrap, the first word of a row goes to the row above if
+           ;; it gets shorter.  This is where it ends.
+           (word (and word-wrap (> row (line-beginning-position))
+                      (save-excursion (goto-char row) (skip-chars-forward "^ " eol) (point)))))
+      (when (and word (or (= (point) row) (< (point) word)))
+        (unless (memq ?\s special) (push ?\s special)))
       ;; Auto-fill breaks the line after this column.
       (when auto-fill-function
         (setq room (min room (- (+ 2 fill-column) (current-column)))))
-      (when (and (< (length special) 95) (< after room) (leh--plain-p start eol))
+      (when (and (< (length special) 95) (< after room) (leh--plain-p start eol)
+                 (not (and word (= (point) row) (/= (char-before) ?\s))))
         (concat
          (format "b=%d:a=%d:w=%d:o=%s"
-                 (if indent 0 (string-width (buffer-substring start (point))))
+                 (if indent 0
+                   (string-width (buffer-substring
+                                  (if (and word (> (point) word)) (max start word) start)
+                                  (point))))
                  after room
                  (concat (if overwrite-mode "r" "i")
-                         (and (memq (key-binding [127]) leh--backspace-commands) "b")
+                         (and (memq (key-binding [127]) leh--backspace-commands)
+                              (not (and word (<= (point) word)))
+                              "b")
                          (and (memq (key-binding [deletechar])
                                     '(delete-forward-char delete-char))
+                              (not (and word (<= (point) word)))
                               "d")
                          (and (memq (key-binding [left]) '(left-char backward-char))
                               (memq (key-binding [right]) '(right-char forward-char))

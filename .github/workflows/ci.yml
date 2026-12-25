@@ -28,6 +28,7 @@ jobs:
       - run: cd sdk/js && node --test
       - run: bin/leh node sdk/js/example.js
       - run: bin/lagbench -edit -rtt 150ms -app bash -- bash --norc
+      - run: bin/lehfuzz -seeds 3 -n 80 -- node sdk/js/example.js
       - run: demo/password_test.py
       - run: demo/bulk_test.py 200000
       - name: Over a real sshd

@@ -135,9 +135,28 @@ not fine: put `(` in `x`.
 `b` and `a` limit the ops. If Backspace at some point does more than erase one
 character (a paste marker, an indent), the program ends `b` there.
 
+**Word wrap.** Only the caret's row is predicted, so an op is allowed only while
+no text moves between rows. In a field that wraps words:
+
+- On a row that another row of the same line follows, leave out `b` and `d`:
+  the next row's first word may come up. A space at the end of the row counts in
+  `a`, even if it is not drawn.
+- On a row that continues a line, the first word goes to the row above if it gets
+  shorter. With the caret in that word or at either end of it, leave out `b` and
+  `d`; past it, end `b` there. With the caret before or inside it, put the space
+  (and any other character that allows a break) in `x`.
+- With the caret at the start of such a row and no space before it, send no hint:
+  the next letter belongs to the word above, and may bring it down.
+- Leave out `e` if Home and End go to the ends of the line and not of the row.
+
+A character that starts a longer key sequence (`jk` for Escape) goes in `x` too.
+So does one that the program draws differently until more text follows, such as
+a marked space at the end of a line.
+
 On insert, cells of the field after the text are blank fill. If they hold
 something else (placeholder text, an inline suggestion) the terminal blanks
-them, so a placeholder needs no special case: it is a field with `b=0:a=0`.
+them, so a placeholder needs no special case: it is a field with `b=0:a=0`. While
+the predicted text and caret are the same as the real ones, it draws nothing.
 
 ### 3.4 Off: `OSC 7600 ; - ST` (program to terminal)
 

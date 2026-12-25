@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -61,6 +62,9 @@ type Session struct {
 	// doesn't read can't block its own output.
 	accepted  uint64 // client bytes taken
 	delivered uint64 // client bytes written to the pty
+	given     uint64 // and those that are being written
+	gave      []gift // what was given less than busyTime ago
+	old       uint64 // all before that
 	items     []input
 
 	// What had been delivered a while ago. A hint that has not counted it by
@@ -94,6 +98,12 @@ type Session struct {
 	streams map[uint32]net.Conn
 	lastID  uint32
 	split   Splitter
+}
+
+// gift is input that the program may not have handled yet.
+type gift struct {
+	to uint64
+	at time.Time
 }
 
 type input struct {
@@ -222,7 +232,7 @@ func (s *Session) look() (v synth.Verdict) {
 	switch v {
 	case synth.Hint:
 		s.hold, s.hinted = time.Time{}, true
-		s.add(wire.Hint, []byte(h.String()))
+		s.addHint(h)
 	case synth.Wrong:
 		s.unhint()
 	case synth.Wait:
@@ -305,6 +315,8 @@ const (
 	waitTime   = 40 * time.Millisecond
 
 	ignoredTime = 500 * time.Millisecond
+	// busyTime is how long a program may take to handle a key and draw.
+	busyTime = 200 * time.Millisecond
 )
 
 func (s *Session) wake() {
@@ -351,8 +363,22 @@ func (s *Session) osc(body string) {
 			}
 		}
 		s.uncounted = !h.HasN
-		s.add(wire.Hint, []byte(h.String()))
+		s.addHint(h)
 	}
+}
+
+// age moves what was given long enough ago from gave to old. The lock is held.
+func (s *Session) age() {
+	for len(s.gave) > 0 && time.Since(s.gave[0].at) >= busyTime {
+		s.old, s.gave = s.gave[0].to, s.gave[1:]
+	}
+}
+
+// addHint sends a hint with the input that its frame may show: all until
+// least, and nothing after most. The lock is held.
+func (s *Session) addHint(h leh.Hint) {
+	s.age()
+	s.add(wire.Hint, slices.Concat(wire.U64(s.old), wire.U64(s.given), []byte(h.String())))
 }
 
 // ignored settles input that a program without a count gave no frame for. The
@@ -380,6 +406,9 @@ func (s *Session) writePty() {
 		if !in.ours {
 			s.synth.Input(in.b) // before the program can answer
 			s.lastInput = time.Now()
+			s.given += uint64(len(in.b))
+			s.age()
+			s.gave = append(s.gave, gift{s.given, s.lastInput})
 			if s.synth.Stopped() { // the program may not answer at all
 				time.AfterFunc(synth.GiveUp+10*time.Millisecond, s.lookAgain)
 			}

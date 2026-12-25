@@ -42,19 +42,35 @@ class HintedEditor extends CustomEditor {
 		const left = strip(line.slice(0, at)).slice(pad);
 		const before = visibleWidth(left);
 		const { line: l, col } = this.getCursor();
-		const rest = (this.getLines()[l] ?? "").slice(col);
+		const text = this.getLines()[l] ?? "";
+		const rest = text.slice(col);
 		const shown = visibleWidth(strip(line.slice(at)).trimEnd());
-		const room = wrap + 1 - before;
-		const after = visibleWidth(rest) < room ? visibleWidth(rest) : shown;
+		const last = visibleWidth(rest) < wrap + 1 - before; // the line's last row
+		const after = last ? visibleWidth(rest) : shown;
+		const room = wrap + 1 - before - (last ? 0 : 1); // a space that isn't drawn
 
 		const marker = [...left.matchAll(PASTE)].pop();
-		const erasable = marker ? visibleWidth(left.slice(marker.index + marker[0].length)) : before;
-		const ops = PASTE.test(rest) ? "ib" : "ibmde";
+		let erasable = marker ? visibleWidth(left.slice(marker.index + marker[0].length)) : before;
+		let ops = PASTE.test(rest) ? "ib" : "ibmde";
 		PASTE.lastIndex = 0;
+
+		let not = "";
+		const start = col - left.length;
+		if (start > 0 || !last) ops = ops.replace("e", "");
+		if (!last) ops = ops.replace(/[bd]/g, "");
+		if (start > 0) {
+			// Word wrap: the row's first word goes to the row above if it gets
+			// shorter, and takes the word there with it if it joins it.
+			const word = /^\S*/.exec(text.slice(start))![0].length;
+			if (left === "" && /\S/.test(text[start - 1])) return lines;
+			if (left === "" || left.length < word) not = " ";
+			if (left.length <= word) ops = ops.replace(/[bd]/g, "");
+			else erasable = Math.min(erasable, visibleWidth(left.slice(word)));
+		}
 
 		const hint = `\x1b]7600;n=${count}:b=${erasable}:a=${after}:w=${room}:o=${ops}:c=${
 			this.tui.getShowHardwareCursor() ? "t" : "r"
-		}\x1b\\`;
+		}${not && ":x=" + btoa(not)}\x1b\\`;
 		lines[row] = line.slice(0, at) + hint + line.slice(at);
 		return lines;
 	}

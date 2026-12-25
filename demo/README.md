@@ -7,7 +7,17 @@
 | `demo/real.sh user@address` | the same over a real network |
 | `demo/bench.sh` | ghossh alone, in one process, with a check of the whole screen |
 | `demo/ssh_test.py host` | install, typing, network loss, resume, forwarding, exit codes |
+| `bin/lehfuzz -mode vim demo/apps.sh nvim` | that random keys, typed ahead, never show a line the program wouldn't draw; see below |
 | `demo/password_test.py` | that a hidden password is never drawn |
+
+## Random keys
+
+`lehfuzz` types random text, edits and commands over a slow link, some ahead of
+the screen, and notes every row the user is shown. Each has to be one that the
+program drew, in that session or when given the same keys slowly. Try it on your own
+program, also with `-cols 40` (wrapping) and `-rtt 400ms -jitter 50ms -loss 0.05`.
+A row it reports can still be right: a program that is behind may draw two keys
+at once, and never show what was between.
 
 ## Method
 

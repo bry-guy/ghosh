@@ -40,7 +40,7 @@ func show(f Field) string {
 
 func engine(h leh.Hint, f Field) *Engine {
 	e := &Engine{Width: runeWidth}
-	e.Hint(h, "", f, 0)
+	e.Hint(h, "", f, 0, 0)
 	return e
 }
 
@@ -90,13 +90,13 @@ func TestReconcile(t *testing.T) {
 	e := engine(h, field("", "", 20))
 	e.Input([]byte("hello"))
 	h.N = 2
-	e.Hint(h, "", field("he", "", 18), 0)
+	e.Hint(h, "", field("he", "", 18), 0, 0)
 	if f, changed := e.View(); show(f) != "hello|" || !changed {
 		t.Errorf("got %q %v", show(f), changed)
 	}
 	// The program did something else with the keys: its frame wins.
 	h.N = 5
-	e.Hint(h, "", field("HELLO!", "", 14), 0)
+	e.Hint(h, "", field("HELLO!", "", 14), 0, 0)
 	if f, changed := e.View(); show(f) != "HELLO!|" || changed {
 		t.Errorf("got %q %v", show(f), changed)
 	}
@@ -110,7 +110,7 @@ func TestStopUntilHandled(t *testing.T) {
 		t.Errorf("got %q", show(f))
 	}
 	h.N = 2
-	e.Hint(h, "", field("", "", 20), 0)
+	e.Hint(h, "", field("", "", 20), 0, 0)
 	if f, _ := e.View(); show(f) != "next|" {
 		t.Errorf("after enter: got %q", show(f))
 	}
@@ -120,18 +120,63 @@ func TestNoCount(t *testing.T) {
 	h := leh.Hint{Room: 20, Ops: leh.DefaultOps}
 	e := engine(h, field("", "", 20))
 	e.Input([]byte("aab"))
-	e.Hint(h, "", field("a", "", 19), 0)
+	e.Hint(h, "", field("a", "", 19), 0, 0)
 	if f, _ := e.View(); show(f) != "aab|" {
 		t.Errorf("got %q", show(f))
 	}
-	e.Hint(h, "", field("aa", "", 18), 0)
+	e.Hint(h, "", field("aa", "", 18), 0, 0)
 	if f, _ := e.View(); show(f) != "aab|" {
 		t.Errorf("got %q", show(f))
 	}
 	// No prediction gives this frame: only what was delivered is dropped.
 	e.Input([]byte("c"))
-	e.Hint(h, "", field("zz", "", 18), 3)
+	e.Hint(h, "", field("zz", "", 18), 3, 3)
 	if f, _ := e.View(); show(f) != "zzc|" {
 		t.Errorf("got %q", show(f))
+	}
+}
+
+// Frames without a count that no prediction gives, such as the first one in
+// Vim's insert mode, when keys have been typed ahead.
+func TestUnsure(t *testing.T) {
+	h := leh.Hint{Room: 20, Ops: leh.DefaultOps}
+	e := engine(h, field("a", "", 20))
+	e.Off()
+	e.Input([]byte("syyy"))
+	e.Hint(h, "", field("", "", 20), 0, 4) // it may show s, or s and some y
+	e.Input([]byte("#"))
+	if f, changed := e.View(); changed {
+		t.Errorf("a guess was drawn: %q", show(f))
+	}
+	e.Hint(h, "", field("yyy", "", 17), 0, 5) // only s, then
+	if f, _ := e.View(); show(f) != "yyy#|" {
+		t.Errorf("got %q", show(f))
+	}
+	// Typed at a normal pace there is only one key it can be.
+	e.Off()
+	e.Input([]byte("\x1bi"))
+	e.Hint(h, "", field("yyy", "#", 17), 6, 7)
+	e.Input([]byte("b"))
+	if f, _ := e.View(); show(f) != "yyyb|#" {
+		t.Errorf("after i: got %q", show(f))
+	}
+	// What a terminal answers to queries at the start is not typing.
+	e = &Engine{Width: runeWidth}
+	e.Input([]byte("\x1b]11;rgb:0/0/0\x1b\\\x1b[?62c"))
+	e.Hint(h, "", field("", "", 20), 0, 23)
+	e.Input([]byte("a"))
+	if f, _ := e.View(); show(f) != "a|" {
+		t.Errorf("after replies: got %q", show(f))
+	}
+	// Ctrl-A, or that and c, or all three.
+	e = engine(h, field("ab", "", 18))
+	e.Input([]byte("\x01c\x7fd"))
+	e.Hint(h, "", field("zz", "", 18), 0, 3)
+	if f, _ := e.View(); show(f) != "zz|" {
+		t.Errorf("unsure: got %q", show(f))
+	}
+	e.Settle(3)
+	if f, _ := e.View(); show(f) != "zzd|" {
+		t.Errorf("settled: got %q", show(f))
 	}
 }

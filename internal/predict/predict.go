@@ -51,6 +51,9 @@ type Engine struct {
 	base  Field
 	buf   []byte // input from offset start on
 	start uint64
+	// more is where else than at start the input that base doesn't show may
+	// begin. It is empty when that is known.
+	more []uint64
 }
 
 // Input records bytes sent to the program. Offsets count from the mark.
@@ -66,10 +69,11 @@ func (e *Engine) Input(b []byte) {
 // Reset restarts the count: everything sent from now on is after the mark.
 func (e *Engine) Reset(at uint64) {
 	e.live = false
-	e.buf, e.start = nil, at
+	e.buf, e.start, e.more = nil, at, nil
 }
 
 func (e *Engine) drop(to uint64) {
+	e.more = slices.DeleteFunc(e.more, func(at uint64) bool { return at <= to })
 	if to <= e.start {
 		return
 	}
@@ -78,19 +82,23 @@ func (e *Engine) drop(to uint64) {
 	e.start = to
 }
 
-// Hint takes a new frame's hint and the field it describes. delivered is an
-// input offset the program had certainly been given when it drew the frame;
-// it is used only when the hint has no count.
-func (e *Engine) Hint(h leh.Hint, style string, f Field, delivered uint64) {
-	switch {
-	case h.HasN:
+// Hint takes a new frame's hint and the field it describes. A hint without a
+// count needs two input offsets: least, which the program had long before the
+// frame, and most, which is all it can have had.
+func (e *Engine) Hint(h leh.Hint, style string, f Field, least, most uint64) {
+	if h.HasN {
 		e.drop(h.N)
-	default:
-		at, ok := e.match(f)
-		if !ok {
-			at = delivered
+		e.more = nil
+	} else {
+		at := e.matches(f)
+		if late := slices.IndexFunc(at, func(a uint64) bool { return a >= least }); late > 0 {
+			at = at[late:]
 		}
-		e.drop(at)
+		if len(at) == 0 {
+			at = e.handled(least, most)
+		}
+		e.drop(at[0])
+		e.more = at[1:]
 	}
 	e.live, e.hint, e.style, e.base = true, h, style, f
 }
@@ -104,19 +112,46 @@ func (e *Engine) Settle(to uint64) {
 	}
 }
 
-// match finds how much input gives field f from the last one (spec 4.4).
-func (e *Engine) match(f Field) (uint64, bool) {
+// from is every offset at which the input that base doesn't show may begin.
+func (e *Engine) from() []uint64 { return append([]uint64{e.start}, e.more...) }
+
+// matches finds how much input gives field f from the last one (spec 4.4). If
+// a longer input does too, both lead to the same prediction.
+func (e *Engine) matches(f Field) (at []uint64) {
 	if !e.live {
-		return 0, false
+		return nil
 	}
-	at, found := e.start, false
-	e.replay(func(got Field, end uint64) bool {
-		if got.SameText(f) {
-			at, found = end, true
+	for _, from := range e.from() {
+		e.replay(from, func(got Field, end uint64) bool {
+			if got.SameText(f) {
+				at = append(at, end)
+				return false
+			}
+			return true
+		})
+	}
+	slices.Sort(at)
+	return slices.Compact(at)
+}
+
+// handled lists how much input a frame that can't be predicted may show: at
+// least one key more than least, and not more than most.
+func (e *Engine) handled(least, most uint64) (at []uint64) {
+	least = max(least, e.start)
+	most = max(least, min(most, e.start+uint64(len(e.buf))))
+	for i := least; i < most; {
+		b := e.buf[i-e.start:]
+		k := next(b)
+		n := uint64(k.len)
+		if k.act == actStop && b[0] == 0x1b && b[1] != '[' && b[1] != 'O' && i+1 < most {
+			at = append(at, i+1) // Esc by itself, if there was time between
 		}
-		return !found
-	})
-	return at, found
+		if i += n; i < most {
+			at = append(at, i)
+		}
+	}
+	const limit = 32
+	return append(at[max(0, len(at)-limit):], most)
 }
 
 // Off ends the current hint.
@@ -131,26 +166,32 @@ func (e *Engine) Hinted() leh.Hint { return e.hint }
 // Base is the field as the program last drew it.
 func (e *Engine) Base() Field { return e.base }
 
-// View is the field with all replayable input applied, and whether any was.
+// View is the field with all replayable input applied, and whether that differs
+// from what the program drew.
+// While it isn't known where that input begins, every possibility must agree.
 func (e *Engine) View() (f Field, changed bool) {
-	f = e.base
 	if !e.live {
-		return f, false
+		return e.base, false
 	}
-	first := true
-	e.replay(func(got Field, _ uint64) bool {
-		f = got
-		changed = changed || !first
-		first = false
-		return true
-	})
-	return f, changed
+	for i, from := range e.from() {
+		last := e.base
+		e.replay(from, func(got Field, _ uint64) bool {
+			last = got
+			return true
+		})
+		if i > 0 && !last.SameText(f) {
+			return e.base, false
+		}
+		f = last
+	}
+	return f, !f.SameText(e.base)
 }
 
-// replay calls yield with the base field, then after each key it can apply.
-func (e *Engine) replay(yield func(Field, uint64) bool) {
+// replay calls yield with the base field, then after each key from an offset
+// on that it can apply.
+func (e *Engine) replay(at uint64, yield func(Field, uint64) bool) {
 	f := Field{slices.Clone(e.base.Left), slices.Clone(e.base.Right), e.base.Room}
-	at, b := e.start, e.buf
+	b := e.buf[at-e.start:]
 	if !yield(f, at) {
 		return
 	}
@@ -254,13 +295,14 @@ func (e *Engine) apply(f *Field, k key) bool {
 func (e *Engine) Match(ok func(Field) bool) (Field, bool) {
 	var field Field
 	at, found := e.start, false
-	e.replay(func(f Field, end uint64) bool {
+	e.replay(e.start, func(f Field, end uint64) bool {
 		if ok(f) {
 			field, at, found = f, end, true
 		}
 		return !found
 	})
 	if found {
+		e.more = nil
 		field = Field{slices.Clone(field.Left), slices.Clone(field.Right), field.Room}
 		e.drop(at)
 		e.base = field

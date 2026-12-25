@@ -98,7 +98,7 @@ func Check(out io.Writer, argv []string, first string) error {
 						h.N += mark
 					}
 					lastly = &h
-					over.hint(h, sent)
+					over.hint(h, sent, sent)
 				}
 			})
 			over.settle()

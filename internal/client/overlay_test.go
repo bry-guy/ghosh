@@ -22,7 +22,7 @@ func hinted(t *testing.T, body string) *overlay {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o.hint(h, 0)
+	o.hint(h, 0, 0)
 	o.settle()
 	return o
 }
@@ -69,5 +69,24 @@ func TestIgnoredKey(t *testing.T) {
 	o.handled(1)
 	if got := typed(o, "Q"); strings.Contains(got, "?") || !strings.Contains(got, "Q") {
 		t.Errorf("after it was handled: %q", got)
+	}
+}
+
+// A placeholder stays until there is text.
+func TestPlaceholder(t *testing.T) {
+	o := hinted(t, "b=0:w=30")
+	o.screen.Write([]byte("Ask anything\x1b[5G"))
+	o.settle()
+	o.hint(leh.Hint{Room: 30, Ops: leh.DefaultOps | leh.Ends}, 0, 0)
+	o.settle()
+	if got := typed(o, "\x1b[F"); got != "" {
+		t.Errorf("End drew %q", got)
+	}
+	if got := typed(o, "x"); !strings.Contains(got, "x") {
+		t.Errorf("x drew %q", got)
+	}
+	o.erase(nil)
+	if got := typed(o, "\x7f"); got != "" {
+		t.Errorf("x, Backspace drew %q", got)
 	}
 }

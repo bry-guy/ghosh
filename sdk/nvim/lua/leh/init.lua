@@ -20,15 +20,15 @@ local function off()
   end
 end
 
--- Characters that do more than insert themselves: insert-mode mappings
--- (autopairs), and closers that reindent the line.
+-- Characters that do more than insert themselves: those that start an
+-- insert-mode mapping (autopairs, "jk" for Esc), and closers that reindent the
+-- line.
 local function special(before)
   local set = {}
   for _, maps in ipairs({ vim.api.nvim_get_keymap("i"), vim.api.nvim_buf_get_keymap(0, "i") }) do
     for _, m in ipairs(maps) do
-      local c = m.lhs == "<lt>" and "<" or m.lhs == "<Space>" and " " or m.lhs == "<Bar>" and "|" or m.lhs
-      if vim.fn.strchars(c) == 1 then
-        set[c] = true
+      if m.lhsraw:find("^[^%c\128]") then -- 128 starts a special key
+        set[vim.fn.strcharpart(m.lhsraw, 0, 1)] = true
       end
     end
   end
@@ -84,8 +84,45 @@ local function hint()
   if before:match("^%s*$") then
     b = 0
   end
-  local s = ("\27]7600;b=%d:a=%d:w=%d:o=%s"):format(b, a, room, mode == "R" and "r" or "ibmd")
+  local first, wrapped = "", nil -- the first word of a wrapped row
+  if vim.wo.wrap and vim.wo.linebreak and vim.fn.virtcol(".") - 1 > text then
+    local lnum = vim.fn.line(".")
+    local y = vim.fn.screenpos(0, lnum, col + 1).row
+    wrapped = col
+    while wrapped > 0 and vim.fn.screenpos(0, lnum, wrapped).row == y do
+      wrapped = wrapped - 1
+    end
+    local breaks = "[" .. vim.o.breakat:gsub("%W", "%%%0") .. "]"
+    local row = line:sub(wrapped + 1)
+    first = row:sub(1, (row:find(breaks) or #row + 1) - 1)
+    if y == 0 or col == wrapped and not line:sub(col, col):find(breaks) then
+      return off()
+    end
+  end
+  local ops = mode == "R" and "r" or "ibmd"
   local x = special(before)
+  if wrapped then
+    -- The row's first word goes to the row above if it gets shorter.
+    local at = col - wrapped
+    if at == 0 or at < #first then
+      x = x .. vim.o.breakat:gsub("%c", "")
+    end
+    if at <= #first then
+      ops = ops:gsub("[bd]", "")
+    else
+      b = math.min(b, vim.fn.strdisplaywidth(line:sub(wrapped + #first + 1, col)))
+    end
+  end
+  if vim.wo.list then
+    local show = vim.opt_local.listchars:get()
+    if show.space or show.multispace or show.lead or show.leadmultispace or show.leadtab then
+      return off()
+    end
+    if show.trail then
+      return off() -- unhidden by someone; see hide_trail
+    end
+  end
+  local s = ("\27]7600;b=%d:a=%d:w=%d:o=%s"):format(b, a, room, ops)
   if x ~= "" then
     s = s .. ":x=" .. vim.base64.encode(x)
   end
@@ -93,6 +130,25 @@ local function hint()
   hinted, last = true, s
   -- The pen is nvim's to manage: set it only around the hint.
   send("\27" .. "7" .. pen() .. s .. "\27" .. "8")
+end
+
+-- 'listchars' can draw a space at the end of the line as another character,
+-- which then changes back as text follows it. Leave that out while inserting.
+local hidden
+
+local function hide_trail()
+  local win = vim.api.nvim_get_current_win()
+  if on and not hidden and vim.wo.list and vim.opt_local.listchars:get().trail then
+    hidden = { win = win, was = vim.api.nvim_get_option_value("listchars", { win = win, scope = "local" }) }
+    vim.opt_local.listchars:remove("trail")
+  end
+end
+
+local function show_trail()
+  if hidden and vim.api.nvim_win_is_valid(hidden.win) then
+    vim.api.nvim_set_option_value("listchars", hidden.was, { win = hidden.win, scope = "local" })
+  end
+  hidden = nil
 end
 
 local queued = false
@@ -103,6 +159,9 @@ local function later()
   queued = true
   vim.schedule(function()
     queued = false
+    if vim.api.nvim_get_mode().mode:find("^[iR]") then
+      hide_trail()
+    end
     vim.cmd.redraw() -- the hint must follow its frame
     hint()
   end)
@@ -127,6 +186,7 @@ function M.setup()
     "InsertEnter", "CursorMovedI", "TextChangedI", "TextChangedP", "WinScrolled", "VimResized", "CompleteChanged",
   }, { group = group, callback = later })
   vim.api.nvim_create_autocmd({ "InsertLeave", "VimLeavePre", "VimSuspend", "CmdlineEnter" }, { group = group, callback = off })
+  vim.api.nvim_create_autocmd({ "InsertLeave", "WinLeave", "VimLeavePre" }, { group = group, callback = show_trail })
   vim.api.nvim_create_autocmd("UIEnter", { group = group, callback = function() send(ASK) end })
   vim.api.nvim_create_autocmd("VimResume", { group = group, callback = function() send(ASK) end })
   if #vim.api.nvim_list_uis() > 0 then

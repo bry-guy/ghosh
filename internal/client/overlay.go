@@ -29,10 +29,10 @@ type overlay struct {
 }
 
 type waiting struct {
-	hint      leh.Hint
-	delivered uint64
-	pen       string
-	at        *vt.Mark
+	hint        leh.Hint
+	least, most uint64 // see predict.Engine.Hint
+	pen         string
+	at          *vt.Mark
 }
 
 func newOverlay(s *vt.Screen) *overlay {
@@ -40,10 +40,10 @@ func newOverlay(s *vt.Screen) *overlay {
 }
 
 // hint takes a hint at the screen's cursor.
-func (o *overlay) hint(h leh.Hint, delivered uint64) {
+func (o *overlay) hint(h leh.Hint, least, most uint64) {
 	o.off()
 	if m := o.screen.MarkCursor(); m != nil {
-		o.waiting = &waiting{h, delivered, o.screen.Pen(), m}
+		o.waiting = &waiting{h, least, most, o.screen.Pen(), m}
 	}
 }
 
@@ -60,7 +60,8 @@ func (o *overlay) handled(to uint64) {
 	if w := o.waiting; w == nil {
 		o.engine.Settle(to)
 	} else if !w.hint.HasN {
-		w.hint.N, w.hint.HasN = to, true
+		w.least = max(w.least, to)
+		w.most = max(w.most, to)
 	}
 }
 
@@ -81,10 +82,11 @@ func (o *overlay) settle() {
 		o.engine.Off()
 		return
 	}
-	o.start(w.hint, w.delivered, w.pen, x, y)
+	o.start(w, x, y)
 }
 
-func (o *overlay) start(h leh.Hint, delivered uint64, pen string, cx, cy int) {
+func (o *overlay) start(w *waiting, cx, cy int) {
+	h := w.hint
 	cols, _ := o.screen.Size()
 	h.Room = min(h.Room, cols-cx)
 	if h.Before > cx || h.After > h.Room {
@@ -117,8 +119,8 @@ func (o *overlay) start(h leh.Hint, delivered uint64, pen string, cx, cy int) {
 		}
 	}
 	o.y, o.x, o.before, o.alt = cy, cx-h.Before, h.Before, o.screen.Alt()
-	o.cells, o.pen = cells, pen
-	o.engine.Hint(h, pen, f, delivered)
+	o.cells, o.pen = cells, w.pen
+	o.engine.Hint(h, w.pen, f, w.least, w.most)
 }
 
 // check ends the hint if output changed its row (spec 4.5).

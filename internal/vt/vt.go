@@ -93,13 +93,18 @@ func (s *Screen) Held() bool {
 	return v
 }
 
+// Ground reports whether the output so far doesn't end inside a sequence.
+func (s *Screen) Ground() bool {
+	ok, err := s.t.VTGround()
+	return err == nil && ok
+}
+
 // CanOverlay reports whether escape sequences can be put in the output here
 // and undone after: between sequences, no wrap pending, no insert mode.
 func (s *Screen) CanOverlay() bool {
-	ground, err := s.t.VTGround()
-	wrap, err2 := s.t.CursorPendingWrap()
+	wrap, err := s.t.CursorPendingWrap()
 	irm, _ := s.t.Mode(libghostty.ModeInsert)
-	return err == nil && err2 == nil && ground && !wrap && !irm
+	return err == nil && s.Ground() && !wrap && !irm
 }
 
 // Pen is the SGR parameters new text is written with.

@@ -19,7 +19,7 @@ import (
 type remote struct {
 	sshd   string // address of an sshd
 	config string // ssh config with a host named "bench"
-	ghossh  string // the ghossh binary
+	ghossh string // the ghossh binary
 	real   bool   // it is another machine: start and stop things over ssh
 }
 

@@ -60,7 +60,7 @@ func (s *Synth) anchor() {
 	s.engine.Forget()
 	s.x, s.y = s.screen.Cursor()
 	cols, _ := s.screen.Size()
-	s.engine.Hint(leh.Hint{Ops: ops, Room: cols - s.x}, "", predict.Field{Room: cols - s.x}, s.engine.Handled())
+	s.engine.Hint(leh.Hint{Ops: ops, Room: cols - s.x}, "", predict.Field{Room: cols - s.x}, s.engine.Handled(), s.engine.Handled())
 	s.have, s.trusted, s.badFrom = true, false, time.Time{}
 }
 
